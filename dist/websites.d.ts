@@ -1,4 +1,18 @@
 import { TenantAwareDocument, PaginationQuery, ListResponse } from './common';
+/** Idiomas que um site pode servir; `pt` é o idioma base (D1). Tupla para o Zod derivar o enum. */
+export declare const SITE_LANGUAGES: readonly ["pt", "en", "es"];
+export type SiteLanguage = (typeof SITE_LANGUAGES)[number];
+/** Idiomas que guardam tradução; `pt` é o próprio config, sem tradução (D2). */
+export type TranslatedLanguage = Exclude<SiteLanguage, 'pt'>;
+/** Traduções de um config: por idioma, só os campos traduzidos, pelo nome do campo (D2). */
+export type ConfigTranslations = Partial<Record<TranslatedLanguage, Record<string, unknown>>>;
+/** Chave reservada que carrega `ConfigTranslations` dentro de um config (D2). */
+export declare const TRANSLATIONS_KEY: "translations";
+/** Base de documentos de cada idioma traduzido; pt usa `databaseIds` (D-bases por idioma). */
+export interface WebsiteLanguageDatabases {
+    en?: string;
+    es?: string;
+}
 export type WebsiteFieldType = 'text' | 'textarea' | 'richtext' | 'number' | 'boolean' | 'select' | 'multiselect' | 'color' | 'image' | 'images' | 'video' | 'url' | 'reference' | 'funnelStep' | 'list' | 'object';
 export interface ComponentFieldDefinition {
     name: string;
@@ -10,6 +24,8 @@ export interface ComponentFieldDefinition {
     placeholder?: string;
     group?: string;
     order?: number;
+    /** true = o campo tem versão por idioma no painel (D3); ausente = igual em todos. */
+    translatable?: boolean;
     validation?: {
         min?: number;
         max?: number;
@@ -47,6 +63,8 @@ export interface BlockDefinition {
     icon: string;
     configSchema: ComponentFieldDefinition[];
     defaultConfig: Record<string, unknown>;
+    /** Tradução padrão do `defaultConfig` por idioma (D2). */
+    defaultConfigTranslations?: ConfigTranslations;
     maxInstances?: number;
     /** Região de layout na página de imóvel: topo full-width / coluna principal / sidebar sticky / rodapé full-width. Ausente = 'main'. */
     region?: 'top' | 'main' | 'sidebar' | 'bottom';
@@ -134,6 +152,10 @@ export interface TemplateModel {
     pages: TemplatePageDefinition[];
     globalConfigSchema: ComponentFieldDefinition[];
     defaultGlobalConfig: Record<string, unknown>;
+    /** Idiomas que o modelo sabe servir; ausente = só pt (D1). */
+    languages?: SiteLanguage[];
+    /** Tradução padrão do `defaultGlobalConfig` por idioma (D2). */
+    defaultGlobalConfigTranslations?: ConfigTranslations;
     fonts?: Array<{
         family: string;
         weights: number[];
@@ -154,6 +176,8 @@ export interface Website extends TenantAwareDocument {
     databaseIds?: string[];
     globalConfig: Record<string, unknown>;
     pages: WebsitePage[];
+    /** Base de documentos de cada idioma traduzido; pt usa `databaseIds` (D-bases por idioma). */
+    languageDatabases?: WebsiteLanguageDatabases;
     status: 'draft' | 'published' | 'archived';
     publishedAt?: Date;
     deletedAt?: Date;
@@ -165,6 +189,8 @@ export interface WebsitePage {
         description?: string;
         keywords?: string[];
         ogImage?: string;
+        /** Tradução do SEO por idioma, chaveada pelo nome do campo (D3). */
+        translations?: ConfigTranslations;
     };
     blocks: BlockInstance[];
 }
@@ -179,6 +205,8 @@ export interface WebsitePublicData {
     modelId: string;
     globalConfig: Record<string, unknown>;
     pages: WebsitePage[];
+    /** Idiomas que o site serve (pt sempre primeiro); ausente = só pt (D1). */
+    languages?: SiteLanguage[];
     /** true quando servido via host de preview ({websiteId}.{app.renderUrl}) */
     isPreview?: boolean;
     /**
@@ -219,6 +247,8 @@ export interface CreateWebsiteRequest {
     databaseIds?: string[];
     globalConfig?: Record<string, unknown>;
     pages?: WebsitePage[];
+    /** Base de documentos de cada idioma traduzido (D-bases por idioma). */
+    languageDatabases?: WebsiteLanguageDatabases;
 }
 export interface UpdateWebsiteRequest {
     name?: string;
@@ -226,6 +256,8 @@ export interface UpdateWebsiteRequest {
     databaseIds?: string[];
     globalConfig?: Record<string, unknown>;
     pages?: WebsitePage[];
+    /** Base de documentos de cada idioma traduzido (D-bases por idioma). */
+    languageDatabases?: WebsiteLanguageDatabases;
     status?: 'draft' | 'published' | 'archived';
 }
 export interface WebsiteQuery extends PaginationQuery {

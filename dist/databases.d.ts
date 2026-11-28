@@ -549,6 +549,12 @@ export interface DatabaseDocumentData {
      * `DatabasePropertyData.slug`.
      */
     slug?: string;
+    /** Código que liga as versões do mesmo conteúdo entre idiomas (pt/en/es), definido pelo editor. */
+    code?: string;
+    /** Campo do sistema, gravado pelo backend: true = o endereço acompanha o título. */
+    slugFollowsTitle?: boolean;
+    /** Campo do sistema, gravado pelo backend: endereços antigos, para redirecionar. */
+    previousSlugs?: string[];
     /** Full content (markdown supported) */
     content: string;
     /** Short summary/excerpt */

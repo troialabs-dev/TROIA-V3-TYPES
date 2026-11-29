@@ -540,6 +540,17 @@ export declare enum DocumentItemStatus {
  */
 export declare const DOCUMENT_MEDIA_TYPES: readonly ["video", "audio", "frame"];
 export type DocumentMediaType = (typeof DOCUMENT_MEDIA_TYPES)[number];
+/** Uma fala da legenda do vídeo da aula. Tempos em segundos (`end` > `start`). */
+export interface LessonCaptionCue {
+    start: number;
+    end: number;
+    text: string;
+}
+/** Um capítulo do vídeo da aula. `start` em segundos. */
+export interface LessonChapter {
+    title: string;
+    start: number;
+}
 export interface DatabaseDocumentData {
     /** Document title */
     title: string;
@@ -592,6 +603,10 @@ export interface DatabaseDocumentData {
     seriesOrder?: number;
     /** Duração em segundos. O formulário preenche ao carregar o vídeo/áudio. */
     duration?: number;
+    /** Legenda do vídeo da aula: falas com início e fim em segundos. Máx. 400. */
+    captions?: LessonCaptionCue[];
+    /** Capítulos do vídeo da aula (título + início em segundos). Máx. 30. */
+    chapters?: LessonChapter[];
     /** External system ID */
     externalId?: string;
     /** External system metadata */

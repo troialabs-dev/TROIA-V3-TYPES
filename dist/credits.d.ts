@@ -133,8 +133,20 @@ export interface CreditUsageAlertState {
     /** Maior faixa já avisada desde `baseAt` (0 = nenhuma). */
     notified: number;
 }
+/** Os dois potes do saldo: 'plan' = créditos do plano (vencem a cada ciclo); 'extra' = créditos comprados (não vencem). */
+export type CreditPot = 'plan' | 'extra';
+/** Valor com sinal movimentado em cada pote por um lançamento. */
+export interface CreditPots {
+    plan: number;
+    extra: number;
+}
 export interface CreditBalance {
+    /** Total = plan + extra. */
     balance: number;
+    /** Pote do plano (vence a cada ciclo). */
+    plan: number;
+    /** Pote extra (comprado, não vence). */
+    extra: number;
     totalCreditsIn: number;
     totalCreditsOut: number;
     lastDebitAt?: Date;
@@ -287,6 +299,8 @@ export interface CreditTransaction {
     type: CreditTransactionType;
     amount: number;
     balanceAfter: number;
+    /** Valor com sinal movimentado em cada pote por este lançamento. Ausente em lançamentos anteriores a 28/11/2026. */
+    pots?: CreditPots;
     category: CreditCategory;
     providerId?: string;
     direction?: 'inbound' | 'outbound';
@@ -301,6 +315,8 @@ export interface CreditTransactionResponse {
     type: CreditTransactionType;
     amount: number;
     balanceAfter: number;
+    /** Valor com sinal movimentado em cada pote por este lançamento. Ausente em lançamentos anteriores a 28/11/2026. */
+    pots?: CreditPots;
     category: CreditCategory;
     providerId?: string;
     direction?: 'inbound' | 'outbound';

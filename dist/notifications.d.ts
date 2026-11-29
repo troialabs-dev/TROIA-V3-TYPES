@@ -48,6 +48,7 @@ export declare enum NotificationType {
     SUBSCRIPTION_EXPIRED = "subscription_expired",
     SUBSCRIPTION_CANCELED = "subscription_canceled",
     CREDIT_USAGE_ALERT = "credit_usage_alert",
+    BILLING_CHARGE_NOTICE = "billing_charge_notice",
     TEAM_MEMBER_ADDED = "team_member_added",
     TEAM_MEMBER_REMOVED = "team_member_removed",
     SHIFT_REMINDER = "shift_reminder",

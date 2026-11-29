@@ -82,6 +82,8 @@ export enum NotificationType {
   // Créditos acabando (2026-10-05): 70/80/90/100% de consumo desde a última
   // entrada de créditos, e os alertas que a empresa cadastra no Faturamento.
   CREDIT_USAGE_ALERT = 'credit_usage_alert',
+  // Cobrança (29/11/2026): aviso de cobrança da assinatura (Parte 2A, motor de cobrança).
+  BILLING_CHARGE_NOTICE = 'billing_charge_notice',
 
   // Team events
   TEAM_MEMBER_ADDED = 'team_member_added',
@@ -180,6 +182,8 @@ export const NOTIFICATION_TYPE_SUPPORTED_CHANNELS: Partial<Record<NotificationTy
   // Créditos acabando: sino, e-mail e WhatsApp (decisão do dono 05/10/2026) —
   // sem push nem som.
   [NotificationType.CREDIT_USAGE_ALERT]: ['inApp', 'email', 'whatsapp'],
+  // Aviso de cobrança: sino, e-mail e WhatsApp.
+  [NotificationType.BILLING_CHARGE_NOTICE]: ['inApp', 'email', 'whatsapp'],
 };
 
 /**
@@ -229,6 +233,7 @@ export function isOptInNotificationChannel(channel: NotificationChannel): boolea
  */
 export const OPT_IN_FACTORY_NOTIFICATION_TYPES: readonly NotificationType[] = [
   NotificationType.CREDIT_USAGE_ALERT,
+  NotificationType.BILLING_CHARGE_NOTICE,
 ];
 
 /**
@@ -328,6 +333,8 @@ export const DEFAULT_NOTIFICATION_TYPES: readonly NotificationType[] = [
   // 2026-10-05-001 marcou este aviso, em sino, e-mail e WhatsApp, em quem já
   // existe e vê o módulo Empresa. Ver CLAUDE.md NUNCA #87.
   NotificationType.CREDIT_USAGE_ALERT,
+  // Cobrança (29/11/2026): aviso de cobrança da assinatura.
+  NotificationType.BILLING_CHARGE_NOTICE,
   // Team
   NotificationType.TEAM_MEMBER_ADDED,
   NotificationType.TEAM_MEMBER_REMOVED,

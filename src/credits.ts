@@ -336,7 +336,11 @@ export type CreditTransactionSource =
   | 'refund'
   | 'admin'
   | 'expiration'
-  | 'cancellation';
+  | 'cancellation'
+  /** Cortesia de transição de assinatura (motor de cobrança, 29/11/2026). */
+  | 'transition_courtesy'
+  /** Cortesia concedida pela plataforma (motor de cobrança, 29/11/2026). */
+  | 'courtesy';
 
 export interface CreditTransactionMetadata {
   conversationId?: string;

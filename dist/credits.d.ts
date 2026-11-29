@@ -256,7 +256,11 @@ export interface CreditInvoice {
     createdAt: Date;
 }
 export type CreditTransactionType = 'debit' | 'credit';
-export type CreditTransactionSource = 'subscription' | 'purchase' | 'auto_recharge' | 'consumption' | 'recurring' | 'refund' | 'admin' | 'expiration' | 'cancellation';
+export type CreditTransactionSource = 'subscription' | 'purchase' | 'auto_recharge' | 'consumption' | 'recurring' | 'refund' | 'admin' | 'expiration' | 'cancellation'
+/** Cortesia de transição de assinatura (motor de cobrança, 29/11/2026). */
+ | 'transition_courtesy'
+/** Cortesia concedida pela plataforma (motor de cobrança, 29/11/2026). */
+ | 'courtesy';
 export interface CreditTransactionMetadata {
     conversationId?: string;
     /** Conversa do chat de agentes internos (E1, 24/11/2026). Não confundir com `sessionId` dos traces. */

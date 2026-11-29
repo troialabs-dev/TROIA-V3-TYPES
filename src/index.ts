@@ -226,3 +226,6 @@ export * from './internal-agents';
 
 // Conexões MCP externas dos agentes de IA (E3, 24/11/2026)
 export * from './agent-mcp-connections';
+
+// Cobrança — assinaturas, cobranças, entregas de créditos e eventos (Parte 2A, 29/11/2026)
+export * from './billing';

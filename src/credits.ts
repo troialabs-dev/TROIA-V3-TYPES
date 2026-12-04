@@ -1,5 +1,7 @@
 // TROIA-V3-TYPES/src/credits.ts
 
+import type { BillingPaymentMethod } from './billing';
+
 // === Credit Categories (enum — single source of truth for debit calls) ===
 export enum CreditCategory {
   MESSAGE_CHAT              = 'message.chat',
@@ -256,7 +258,7 @@ export interface CreditSubscription {
     maxRechargesPerCycle?: number;
   };
 
-  paymentMethod: CreditPaymentMethod;
+  paymentMethod: BillingPaymentMethod;
   defaultCardIndex?: number;
   pendingPaymentId?: string;
 
@@ -471,7 +473,7 @@ export interface CreditDashboardResponse {
     currentCycleEnd: string | null;
     nextRenewalAt: string | null;
     status: CreditSubscriptionStatus;
-    paymentMethod: CreditPaymentMethod;
+    paymentMethod: BillingPaymentMethod;
     pendingPlanChange?: {
       planId: string;
       planName: string;
@@ -585,6 +587,12 @@ export interface OutboundMessageJob {
   targetConversationId?: string;
   /** Mensagem já gravada com status `pending` que o WorkflowHandler despacha. */
   messageId?: string;
+
+  /**
+   * Modelo guardado porque o número está com nota vermelha na Meta. Quando a
+   * nota melhora, o job pega uma vez nova no relógio do canal antes de sair.
+   */
+  heldByQuality?: boolean;
 }
 
 // === Channel Warmup ===

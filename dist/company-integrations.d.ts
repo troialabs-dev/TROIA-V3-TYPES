@@ -1,6 +1,18 @@
 import { ObjectId } from 'mongodb';
 import { PaginationQuery, ListResponse, ExtendedStatus } from './common';
 import { ProviderCredentials, CreateProviderIntegrationRequest, ProviderRateLimits, QualityRating } from './providers';
+import type { MetaNumberRating } from './channels';
+/**
+ * Última leitura da Meta sobre o número (WhatsApp oficial). Guarda o número a
+ * que se refere: depois de reconectar com outro número a nota velha não vale.
+ */
+export interface MetaNumberSnapshot {
+    phoneNumberId: string;
+    rating: MetaNumberRating;
+    messagingLimit?: string;
+    nameStatus?: string;
+    checkedAt: Date;
+}
 export interface CompanyIntegration {
     companyId: ObjectId;
     appId: ObjectId;
@@ -17,6 +29,8 @@ export interface CompanyIntegration {
     rateLimits?: ProviderRateLimits;
     qualityRating?: QualityRating;
     qualityRatingUpdatedAt?: Date;
+    /** O que a Meta disse do número na última leitura (WhatsApp oficial). */
+    metaNumber?: MetaNumberSnapshot;
     createdAt: Date;
     updatedAt: Date;
 }

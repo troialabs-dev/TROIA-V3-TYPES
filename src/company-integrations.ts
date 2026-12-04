@@ -21,6 +21,19 @@ import {
   ProviderRateLimits,
   QualityRating
 } from './providers';
+import type { MetaNumberRating } from './channels';
+
+/**
+ * Última leitura da Meta sobre o número (WhatsApp oficial). Guarda o número a
+ * que se refere: depois de reconectar com outro número a nota velha não vale.
+ */
+export interface MetaNumberSnapshot {
+  phoneNumberId: string;
+  rating: MetaNumberRating;
+  messagingLimit?: string;
+  nameStatus?: string;
+  checkedAt: Date;
+}
 
 // Base CompanyIntegration interface
 export interface CompanyIntegration {
@@ -41,6 +54,8 @@ export interface CompanyIntegration {
   rateLimits?: ProviderRateLimits;  // Custom rate limits for this integration
   qualityRating?: QualityRating;    // WhatsApp quality rating (green, yellow, red)
   qualityRatingUpdatedAt?: Date;    // When quality rating was last updated
+  /** O que a Meta disse do número na última leitura (WhatsApp oficial). */
+  metaNumber?: MetaNumberSnapshot;
 
   createdAt: Date;
   updatedAt: Date;

@@ -147,6 +147,26 @@ export interface ChannelDisconnectInfo {
     at: string;
 }
 /**
+ * Qualidade do número na Meta (WhatsApp oficial). `unknown` = a Meta ainda não
+ * deu nota (número novo ou com pouco envio) — não é a mesma coisa que alta.
+ */
+export type MetaNumberRating = 'green' | 'yellow' | 'red' | 'unknown';
+/**
+ * O que a Meta diz sobre o número do canal oficial, lido de hora em hora.
+ * Ausente = ainda não foi lido (não é o mesmo que nota boa).
+ */
+export interface MetaNumberStatus {
+    rating: MetaNumberRating;
+    /** Limite de clientes novos por 24h, como a Meta manda (ex.: 'TIER_2K'). */
+    messagingLimit?: string;
+    /** Situação do nome de exibição na Meta (ex.: 'APPROVED', 'NON_EXISTS'). */
+    nameStatus?: string;
+    /** ISO — quando foi lido da Meta. */
+    checkedAt: string;
+    /** Modelos de campanha e fluxo estão guardados por causa da nota vermelha. */
+    sendingHeld: boolean;
+}
+/**
  * Horário de funcionamento para contas Business.
  * open_time/close_time são minutos desde meia-noite (ex: 480 = 08:00).
  */
@@ -254,6 +274,8 @@ export type ChannelResponse = Omit<Channel, '_id' | 'createdAt' | 'updatedAt' | 
         phoneRegistered?: boolean;
         /** WhatsApp Business — última falha do setup automático (webhook/register). */
         setupError?: string;
+        /** WhatsApp Business — qualidade do número na Meta. Ausente = ainda não lida. */
+        metaNumber?: MetaNumberStatus;
     };
     /**
      * Métricas agregadas do canal — populadas no list/getById.

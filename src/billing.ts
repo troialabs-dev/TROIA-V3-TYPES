@@ -15,12 +15,32 @@ export type BillingSubscriptionStatus = 'awaiting_first_payment' | 'active' | 'o
  * Nome com prefixo porque `BillingCycle` (`company-plans.ts`, 'monthly'|'yearly') já existe.
  */
 export type SubscriptionBillingCycle = 'monthly' | 'annual';
+/** Forma de pagamento da cobrança (o cliente só escolhe cartão ou PIX; boleto é do admin). */
+export type BillingPaymentMethod = 'credit_card' | 'pix' | 'boleto';
+/** Provedor de pagamento da cobrança. */
+export type BillingProvider = 'asaas';
 /** O que a cobrança representa. */
-export type ChargeKind = 'subscription_period' | 'plan_upgrade' | 'credit_pack' | 'auto_recharge';
+export type ChargeKind = 'subscription_period' | 'plan_upgrade' | 'credit_pack' | 'auto_recharge' | 'one_off';
 /** Situação da cobrança. */
 export type ChargeStatus = 'open' | 'paid' | 'failed_final' | 'cancelled' | 'refunded' | 'chargeback';
 /** Tipo de tentativa registrada numa cobrança. */
-export type ChargeAttemptKind = 'card_charge' | 'pix_issued' | 'pix_reminder' | 'customer_unresolved' | 'reconcile';
+export type ChargeAttemptKind =
+  | 'card_charge'
+  | 'pix_issued'
+  | 'pix_reminder'
+  | 'boleto_issued'
+  | 'boleto_reminder'
+  | 'customer_unresolved'
+  | 'reconcile';
+
+/** Boleto emitido para a cobrança. */
+export interface ChargeBoleto {
+  paymentId: string;
+  digitableLine: string;
+  pdfUrl: string;
+  /** `YYYY-MM-DD`. */
+  dueDate: string;
+}
 
 /** Assinatura da empresa (coleção `subscriptions`). */
 export interface Subscription {
@@ -37,7 +57,7 @@ export interface Subscription {
   discount?: SubscriptionDiscount;
   /** Assinatura de cortesia (sem cobrança). */
   courtesy?: boolean;
-  paymentMethod: 'credit_card' | 'pix';
+  paymentMethod: BillingPaymentMethod;
   cardId?: string;
   /** Início do período corrente de 30 dias (sequência anchorAt + 30·k). */
   anchorAt: Date;
@@ -98,7 +118,12 @@ export interface BillingCharge {
   currency: string;
   dueAt: Date;
   status: ChargeStatus;
-  method: 'credit_card' | 'pix';
+  method: BillingPaymentMethod;
+  /** Provedor da cobrança. Ausente = 'asaas'. */
+  provider?: BillingProvider;
+  boleto?: ChargeBoleto;
+  /** Fim da tolerância depois do vencimento. */
+  graceUntil?: Date;
   attempts: ChargeAttempt[];
   /** Número da tentativa corrente. */
   attemptNo: number;
@@ -163,11 +188,12 @@ export interface AppBillingSettings {
 /** Cobrança como o admin vê (datas em ISO). */
 export interface AdminChargeItem {
   id: string;
-  companyId: string;
+  /** Ausente só na cobrança avulsa sem empresa. */
+  companyId?: string;
   companyName: string;
   kind: ChargeKind;
   status: ChargeStatus;
-  method: 'credit_card' | 'pix';
+  method: BillingPaymentMethod;
   amountGross: number;
   discountAmount: number;
   amountNet: number;
@@ -185,6 +211,12 @@ export interface AdminChargeItem {
   nextAttemptAt?: string;
   hasLivePix: boolean;
   invoiceUrl?: string;
+  boleto?: ChargeBoleto;
+  /** Pagamento feito e ainda compensando. */
+  clearing: boolean;
+  /** Fim da tolerância (ISO), só enquanto compensa. */
+  clearingUntil?: string;
+  oneOff?: AdminOneOffView;
   createdAt: string;
 }
 
@@ -200,7 +232,7 @@ export interface AdminSubscriptionDetail {
   discount?: SubscriptionDiscount;
   creditsPerPeriod: number;
   courtesy: boolean;
-  paymentMethod: 'credit_card' | 'pix';
+  paymentMethod: BillingPaymentMethod;
   card?: { brand: string; last4: string; expiryMonth: number; expiryYear: number };
   anchorAt: string;
   nextDueAt: string;
@@ -234,8 +266,11 @@ export interface AdminBillingOverview {
   overdueCount: number;
   endingCount: number;
   courtesyCount: number;
-  received: { total: number; byKind: Record<ChargeKind, number>; count: number };
+  /** `byKind`: um tipo que o painel ainda não conhece aparece com o nome cru (e entra no total), nunca some. */
+  received: { total: number; byKind: Record<ChargeKind, number> & Record<string, number>; count: number };
   overdue: { total: number; count: number };
+  /** Cobranças avulsas vencidas. */
+  oneOffOverdue: { total: number; count: number };
   cancellations: { voluntary: number; nonPayment: number; subscriptionsAtMonthStart: number; rate: number };
   /** 'YYYY-MM' (São Paulo). */
   month: string;
@@ -313,7 +348,7 @@ export interface AdminReasonInput {
 
 /** "Cobrar agora": o que a pessoa confirmou. Se mudou, 409 e nada é cobrado. */
 export interface AdminChargeNowInput extends AdminReasonInput {
-  expectedMethod?: 'credit_card' | 'pix';
+  expectedMethod?: BillingPaymentMethod;
   /** Valor da cobrança em reais (comparado em centavos). */
   expectedAmount?: number;
   /** No cartão: o final que a tela mostrou. */
@@ -368,7 +403,7 @@ export interface AdminSetDueDateInput extends AdminReasonInput {
 }
 
 export interface AdminPaymentMethodInput extends AdminReasonInput {
-  method: 'credit_card' | 'pix';
+  method: BillingPaymentMethod;
   cardIndex?: number;
   /** O final que a tela mostrava na posição: se o cartão mudou, 409. */
   expectedLast4?: string;
@@ -404,6 +439,8 @@ export interface AdminEditTermsResult {
 export interface AdminPaymentMethodResult {
   /** O PIX saiu ou não; ausente = não havia PIX a emitir. Com `false`, "cobrar agora" emite. */
   pixIssued?: boolean;
+  /** O boleto saiu ou não; ausente = não havia boleto a emitir. Com `false`, "cobrar agora" emite. */
+  boletoIssued?: boolean;
 }
 
 export interface AdminSetDiscountResult extends AdminPaymentMethodResult {
@@ -472,4 +509,227 @@ export interface AdminChurnItem {
   activeDurationDays: number;
   /** Ausente em ficha de empresa excluída antes do motor novo. */
   cancellationKind?: 'voluntary' | 'non_payment';
+}
+
+// ─── Cobrança avulsa e cobranças do cliente ──────────────────────────────
+
+export interface OneOffPayer {
+  name: string;
+  document: string;
+  documentType: 'CPF' | 'CNPJ';
+  email: string;
+  phone?: string;
+}
+
+export interface OneOffInstallments {
+  count: number;
+  paymentIds: string[];
+  approved: number;
+  reversed: number;
+}
+
+/** Cobrança avulsa (`kind: 'one_off'`): a empresa é opcional. */
+export interface OneOffCharge
+  extends Omit<BillingCharge, 'companyId' | 'kind' | 'subscriptionId' | 'periodStart' | 'periodEnd' | 'upgradeTo'> {
+  kind: 'one_off';
+  companyId?: string;
+  title: string;
+  description?: string;
+  acceptedMethods: BillingPaymentMethod[];
+  maxInstallments: number;
+  payer?: OneOffPayer;
+  extraEmails: string[];
+  publicCode: string;
+  requestKey: string;
+  installments?: OneOffInstallments;
+  remindersSent: string[];
+}
+
+export interface AdminOneOffView {
+  title: string;
+  description?: string;
+  acceptedMethods: BillingPaymentMethod[];
+  maxInstallments: number;
+  payer?: OneOffPayer;
+  extraEmails: string[];
+  /** Link da página de pagamento (`https://{domínio do app}/pagar/{código}`). null = o app não tem endereço: a tela mostra "sem endereço". */
+  publicUrl: string | null;
+  installments?: { count: number; approved: number };
+  inAnalysis: boolean;
+  /** Avisos ao cliente que não chegaram (os mais recentes por último, no máximo 20). Ausente = nenhum. */
+  noticeFailures?: OneOffNoticeFailure[];
+}
+
+/** Degraus dos lembretes da avulsa (3 dias antes, no dia, 3, 7, 15 e 30 dias depois do vencimento). */
+export type OneOffReminderStepName = 'D-3' | 'D0' | 'D+3' | 'D+7' | 'D+15' | 'D+30';
+
+/** Aviso da avulsa ao cliente que não chegou por um canal ("aviso não entregue" na tela do admin). */
+export interface OneOffNoticeFailure {
+  notice: 'created' | 'reminder' | 'changed' | 'paid' | 'cancelled';
+  /** Degrau do lembrete da régua. Ausente no reenvio do admin e nos outros avisos. */
+  step?: OneOffReminderStepName;
+  /** `app` = aviso pelo sistema a quem é da empresa (sino, e-mail, WhatsApp); `email` = e-mail da marca (extras, quem não é cliente). */
+  channel: 'app' | 'email';
+  /** `send_failed` = o envio falhou; `no_recipient` = não havia ninguém para receber. */
+  reason: 'send_failed' | 'no_recipient';
+  at: string;
+}
+
+/** Resposta da criação da avulsa. `created: false` = o mesmo pedido (`requestKey`) já tinha criado esta cobrança. */
+export interface AdminCreateOneOffResult {
+  created: boolean;
+  charge: AdminChargeItem;
+}
+
+export interface AdminCreateOneOffInput {
+  companyId?: string;
+  payer?: OneOffPayer;
+  title: string;
+  description?: string;
+  amount: number;
+  /** `AAAA-MM-DD`. */
+  dueDate: string;
+  acceptedMethods: BillingPaymentMethod[];
+  maxInstallments: number;
+  extraEmails: string[];
+  requestKey: string;
+  reason: string;
+}
+
+export interface AdminEditOneOffInput
+  extends Partial<
+    Pick<
+      AdminCreateOneOffInput,
+      'title' | 'description' | 'amount' | 'dueDate' | 'acceptedMethods' | 'maxInstallments' | 'extraEmails'
+    >
+  > {
+  reason: string;
+}
+
+export interface AdminLinkOneOffInput {
+  companyId: string;
+  reason: string;
+}
+
+export interface CustomerOpenCharge {
+  id: string;
+  kind: ChargeKind;
+  title: string;
+  amount: number;
+  dueAt: string;
+  state: 'open' | 'due_today' | 'overdue' | 'clearing' | 'in_analysis';
+  method: BillingPaymentMethod;
+  boleto?: ChargeBoleto;
+  /** Fim do prazo de compensação ("Compensando até"). Só com `state: 'clearing'`. */
+  clearingUntil?: string;
+  acceptedMethods?: BillingPaymentMethod[];
+  maxInstallments?: number;
+  /** O texto que a equipe escreveu para o cliente na cobrança avulsa. Só em `kind: 'one_off'`, quando há. */
+  description?: string;
+}
+
+export interface CustomerChargesResponse {
+  open: CustomerOpenCharge[];
+  paid: { id: string; title: string; amount: number; paidAt: string; installments?: number }[];
+}
+
+// ─── Página pública de pagamento da avulsa (`/pagar/:código`, `/api/public-charges`) ──
+
+/**
+ * Situação da avulsa na página pública. `clearing` = boleto emitido e ainda dentro do prazo do banco (3 dias úteis depois do
+ * vencimento): pode estar compensando, não vencida. Paga só com a prova do Asaas.
+ */
+export type PublicOneOffState = 'open' | 'due_today' | 'overdue' | 'clearing' | 'in_analysis' | 'paid';
+
+/** Comprovante da avulsa paga. */
+export interface PublicOneOffReceipt {
+  paidAt: string;
+  /** O que entrou (o valor recebido, senão o da cobrança). */
+  amount: number;
+  /** null = a equipe registrou o pagamento por fora, ou a forma não é conhecida. */
+  method: BillingPaymentMethod | null;
+  /** Só no cartão parcelado (mais de uma parcela). */
+  installments?: number;
+}
+
+/**
+ * A avulsa como a página pública mostra (spec §5.6): marca, título, descrição, valor, vencimento, situação e o nome de quem paga.
+ * Nunca documento, e-mail, telefone, cartões guardados, empresa, código público nem ids do Asaas.
+ */
+export interface PublicOneOffView {
+  title: string;
+  description?: string;
+  /** Nome de quem paga: a empresa (cliente) ou a pessoa (quem ainda não é cliente). */
+  payerName: string;
+  amount: number;
+  dueAt: string;
+  state: PublicOneOffState;
+  /** Fim do prazo do banco ("Compensando até"). Só com `state: 'clearing'`. */
+  clearingUntil?: string;
+  acceptedMethods: BillingPaymentMethod[];
+  maxInstallments: number;
+  /** Só na avulsa de empresa: o cartão pode ficar guardado nos cartões dela (adicional, nunca o padrão). */
+  canSaveCard: boolean;
+  /** Teto de tentativas com cartão atingido: a página oferece só PIX e boleto. */
+  cardBlocked: boolean;
+  /** Só com `state: 'paid'`. */
+  receipt?: PublicOneOffReceipt;
+}
+
+export interface PublicOneOffPix {
+  qrCode: string;
+  copyPaste: string;
+  expiresAt: string;
+}
+
+/** O boleto da avulsa na página pública (sem o id do pagamento no Asaas). */
+export type PublicOneOffBoleto = Omit<ChargeBoleto, 'paymentId'>;
+
+/** Cartão digitado na página pública, com os dados do titular que o Asaas pede. */
+export interface PublicOneOffCard {
+  holderName: string;
+  number: string;
+  expiryMonth: string;
+  expiryYear: string;
+  cvv: string;
+  holderDocument: string;
+  holderZip: string;
+  holderAddressNumber: string;
+  holderPhone: string;
+}
+
+export interface PublicOneOffCardRequest {
+  card: PublicOneOffCard;
+  installments: number;
+  /** Guardar o cartão nos cartões da empresa (só quando `canSaveCard`; sem empresa, ignorado). */
+  saveCard?: boolean;
+  /** Campo escondido contra robô: sempre vazio. */
+  website?: string;
+  /** Milissegundos desde que o formulário do cartão apareceu. */
+  elapsedMs: number;
+}
+
+export interface PublicOneOffCardResult {
+  outcome: 'paid' | 'in_analysis' | 'refused';
+  reason?: string;
+}
+
+/** O que a página consulta enquanto espera o PIX. */
+export interface PublicOneOffStatus {
+  state: PublicOneOffState;
+  paid: boolean;
+}
+
+export interface OneOffCardInput {
+  holderName: string;
+  number: string;
+  expiryMonth: string;
+  expiryYear: string;
+  cvv: string;
+  holderDocument: string;
+  holderZip: string;
+  holderAddressNumber: string;
+  holderPhone: string;
+  installments: number;
+  saveCard?: boolean;
 }

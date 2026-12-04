@@ -724,6 +724,8 @@ export interface CreditPaymentConfirmedEvent {
     creditsPerCycle: number;
     paymentId: string;
     status: 'active';
+    /** Só quando o pagamento foi um boleto; ausente = PIX. */
+    method?: 'boleto';
 }
 /**
  * Payload do evento `LEAD_CAPTURE_SESSION_UPDATED` — user-specific.

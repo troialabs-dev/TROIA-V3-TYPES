@@ -334,8 +334,14 @@ export interface Channel {
 export interface ChannelQuery extends PaginationQuery {
   integrationId?: string;
   identifier?: string;
-  status?: ExtendedStatus;
+  status?: ExtendedStatus | ExtendedStatus[];
+  /** Tipo do canal pelo provedor: whatsapp, instagram, messenger, telegram, widget, email, api ou other. */
+  type?: ChannelListType | ChannelListType[];
 }
+
+/** Tipos de canal aceitos no filtro `type` da lista (agrupam os provedores). */
+export const CHANNEL_LIST_TYPES = ['whatsapp', 'instagram', 'messenger', 'telegram', 'widget', 'email', 'api', 'other'] as const;
+export type ChannelListType = (typeof CHANNEL_LIST_TYPES)[number];
 
 // Response Types
 export type ChannelProviderResponse = Omit<ChannelProvider, never>;

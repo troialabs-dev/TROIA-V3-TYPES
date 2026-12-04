@@ -132,6 +132,8 @@ export interface UpdateCustomActionRequest {
 }
 export interface CustomActionQuery extends PaginationQuery {
     status?: ActiveStatus | undefined;
+    /** Filtra pelo método HTTP da chamada. */
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | undefined;
 }
 export type CustomActionParameter = {
     type: string;

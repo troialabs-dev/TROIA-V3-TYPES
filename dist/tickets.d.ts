@@ -122,12 +122,12 @@ export interface TicketQuery extends PaginationQuery {
     filters?: {
         title?: string;
         status?: string;
-        priority?: TicketPriority;
+        priority?: TicketPriority | TicketPriority[];
         category?: string;
         tags?: string[];
         pipelineId?: string;
         stageId?: string;
-        statusCategory?: TicketStatusCategory;
+        statusCategory?: TicketStatusCategory | TicketStatusCategory[];
         customerId?: string;
         contactId?: string;
         leadId?: string;

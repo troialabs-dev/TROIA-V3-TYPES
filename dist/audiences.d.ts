@@ -110,6 +110,9 @@ export interface AudienceQuery {
     limit?: number;
     search?: string;
     identifierType?: AudienceIdentifierType;
+    /** Campo de ordenação (lista fechada no servidor). */
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
 }
 export interface AudienceEntryQuery {
     page?: number;

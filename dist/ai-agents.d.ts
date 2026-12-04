@@ -464,6 +464,8 @@ export interface AIAgentQuery extends PaginationQuery {
     voiceEnabled?: boolean | undefined;
     /** Filtra pelo tipo. `customer_service` também traz os agentes sem o campo. */
     kind?: AIAgentKind | undefined;
+    /** Filtra pelo modelo de IA do agente (id exato do modelo). */
+    model?: string | undefined;
 }
 /**
  * Agent version change type

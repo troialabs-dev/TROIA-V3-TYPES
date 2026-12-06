@@ -99,7 +99,7 @@ export interface ReactionContent {
 }
 export interface SystemContent {
     type: 'system';
-    action: 'conversation_started' | 'conversation_ended' | 'user_joined' | 'user_left' | 'assignment_changed' | 'status_changed';
+    action: 'conversation_started' | 'conversation_ended' | 'user_joined' | 'user_left' | 'assignment_changed' | 'status_changed' | 'call';
     details?: Record<string, unknown>;
 }
 export interface ButtonItem {

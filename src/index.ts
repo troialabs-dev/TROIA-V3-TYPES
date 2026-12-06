@@ -229,3 +229,6 @@ export * from './agent-mcp-connections';
 
 // Cobrança — assinaturas, cobranças, entregas de créditos e eventos (Parte 2A, 29/11/2026)
 export * from './billing';
+
+// Ligações — chamadas de voz do WhatsApp atendidas/feitas pelo navegador (plano 1B, 06/12/2026)
+export * from './calls';

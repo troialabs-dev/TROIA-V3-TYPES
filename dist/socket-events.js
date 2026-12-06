@@ -100,6 +100,10 @@ exports.SOCKET_EVENTS = {
     // Lead Capture (QR Code) — emitido SÓ na sala `user:{userId}` do vendedor
     // a cada mudança de status da sessão (waiting_scan → filled → confirmed → …)
     LEAD_CAPTURE_SESSION_UPDATED: 'lead-capture:session-updated',
+    // Call Events (Ligações)
+    CALL_RINGING: 'call:ringing',
+    CALL_UPDATED: 'call:updated',
+    CALL_RING_STOPPED: 'call:ring_stopped',
     // Agentes internos (E1, 24/11/2026) — sempre na sala user:{dono da conversa}
     INTERNAL_AGENT_RUN_STARTED: 'internal-agent:run-started',
     INTERNAL_AGENT_RUN_DELTA: 'internal-agent:run-delta',

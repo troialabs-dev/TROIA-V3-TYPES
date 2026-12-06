@@ -2,6 +2,7 @@ import { ObjectId } from 'mongodb';
 import { PaginationQuery, ListResponse, GenericQueryOptions, ExtendedStatus } from './common';
 import type { ChannelWarmup } from './credits';
 import type { DistributionConfig } from './distribution';
+import type { ChannelCallsConfig, CallCapabilities } from './calls';
 
 // ============================================================================
 // EMAIL CHANNEL CONFIG (for email-resend provider)
@@ -300,6 +301,8 @@ export interface Channel {
   expirationConfig?: ChannelExpirationConfig;
   /** Transcrição automática de áudios/vídeos recebidos — ausente = tudo habilitado */
   transcriptionConfig?: ChannelTranscriptionConfig;
+  /** Ligações pelo canal — ausente = ligado (use isChannelCallsEnabled) */
+  callsConfig?: ChannelCallsConfig;
   /** Pesquisa CSAT no encerramento — ausente = desligado */
   satisfactionConfig?: ChannelSatisfactionConfig;
   /** Auto-resposta fora do horário comercial — ausente = desligado */
@@ -353,6 +356,7 @@ export type ChannelResponse = Omit<Channel, '_id' | 'createdAt' | 'updatedAt' | 
   createdAt: string;          // Date → ISO string
   updatedAt: string;          // Date → ISO string
   capabilities?: string[];    // Provider capabilities from aggregation
+  callCapabilities?: CallCapabilities; // What the provider can do in calls (resolved per integration)
   members?: Array<{ id: string; name: string; avatar?: string }>;
   config?: Record<string, unknown>;  // Widget configuration (optional, for website-widget provider)
   qrCode?: string;            // QR Code for gateway providers
@@ -422,6 +426,8 @@ export interface UpdateChannelRequest {
   expirationConfig?: ChannelExpirationConfig;
   /** Transcrição automática de áudios/vídeos recebidos — ausente = tudo habilitado */
   transcriptionConfig?: ChannelTranscriptionConfig;
+  /** Ligações pelo canal — ausente = ligado */
+  callsConfig?: ChannelCallsConfig;
   /** Pesquisa CSAT no encerramento — ausente = desligado */
   satisfactionConfig?: ChannelSatisfactionConfig;
   /** Auto-resposta fora do horário comercial — ausente = desligado */

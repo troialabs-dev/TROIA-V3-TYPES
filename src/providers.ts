@@ -623,6 +623,12 @@ export enum ProviderCapability {
    */
   FETCH_VISITOR_COUNT = 'fetch_visitor_count',
 
+  // Call capabilities (Ligações) — separate because future providers may do only part
+  VOICE_CALL = 'voice_call',
+  VIDEO_CALL = 'video_call',
+  CALL_SCREEN_SHARE = 'call_screen_share',
+  CALL_ADD_PARTICIPANT = 'call_add_participant',
+
   // Social media capabilities
   CREATE_POST = 'create_post',
   CREATE_STORY = 'create_story',

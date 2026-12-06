@@ -282,6 +282,11 @@ var ProviderCapability;
      * feito nada. Ver `@DOCS/modules/VIEWS.md`.
      */
     ProviderCapability["FETCH_VISITOR_COUNT"] = "fetch_visitor_count";
+    // Call capabilities (Ligações) — separate because future providers may do only part
+    ProviderCapability["VOICE_CALL"] = "voice_call";
+    ProviderCapability["VIDEO_CALL"] = "video_call";
+    ProviderCapability["CALL_SCREEN_SHARE"] = "call_screen_share";
+    ProviderCapability["CALL_ADD_PARTICIPANT"] = "call_add_participant";
     // Social media capabilities
     ProviderCapability["CREATE_POST"] = "create_post";
     ProviderCapability["CREATE_STORY"] = "create_story";

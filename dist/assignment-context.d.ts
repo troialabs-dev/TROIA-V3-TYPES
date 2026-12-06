@@ -43,7 +43,9 @@ export type AssignmentStrategy = 'manual' | 'sequential' | 'fixed_operator' | 'f
 /** Conversa nova entregue ao responsável pelo lead aberto do contato, antes da distribuição do canal (2026-10-01). */
  | 'lead_owner'
 /** Conversa nova de cliente que respondeu a uma campanha com "vincular respostas" ligado (2026-11-05). */
- | 'campaign_reply';
+ | 'campaign_reply'
+/** Ligação recebida atendida por um usuário pelo navegador (módulo de ligações, 2026-12-06). */
+ | 'call_answered';
 /** Por que o responsável pelo lead NÃO recebeu a conversa (2026-10-01). */
 export type LeadOwnerSkipReason = 
 /** Não está vinculado ao canal da conversa. */

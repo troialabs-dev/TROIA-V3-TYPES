@@ -8,6 +8,7 @@ import type { SoundKey } from './notifications';
 import type { ChannelDisconnectInfo } from './channels';
 import type { ChannelSyncStatus, ChannelActivityType } from './channel-dashboard';
 import type { LeadCaptureSession } from './lead-capture';
+import type { CallResponse } from './calls';
 import type {
   InternalAgentRunStartedEvent,
   InternalAgentRunDeltaEvent,
@@ -137,6 +138,11 @@ export const SOCKET_EVENTS = {
   // Lead Capture (QR Code) — emitido SÓ na sala `user:{userId}` do vendedor
   // a cada mudança de status da sessão (waiting_scan → filled → confirmed → …)
   LEAD_CAPTURE_SESSION_UPDATED: 'lead-capture:session-updated',
+
+  // Call Events (Ligações)
+  CALL_RINGING: 'call:ringing',
+  CALL_UPDATED: 'call:updated',
+  CALL_RING_STOPPED: 'call:ring_stopped',
 
   // Agentes internos (E1, 24/11/2026) — sempre na sala user:{dono da conversa}
   INTERNAL_AGENT_RUN_STARTED: 'internal-agent:run-started',
@@ -876,6 +882,23 @@ export interface LeadCaptureSessionUpdatedPayload {
   session: LeadCaptureSession;
 }
 
+/** `CALL_RINGING` — a call started ringing on a channel the user attends. */
+export interface CallRingingEvent {
+  call: CallResponse;
+  contactName?: string;
+}
+
+/** `CALL_UPDATED` — any state change of a call. */
+export interface CallUpdatedEvent {
+  call: CallResponse;
+}
+
+/** `CALL_RING_STOPPED` — stop ringing for everyone else (answered/ended). */
+export interface CallRingStoppedEvent {
+  callId: string;
+  answeredByName?: string;
+}
+
 // ============================================================================
 // SOCKET EVENT MAP (For Type-Safe Emit/On)
 // ============================================================================
@@ -962,6 +985,9 @@ export interface SocketEventMap {
 
   // Lead Capture (QR Code)
   [SOCKET_EVENTS.LEAD_CAPTURE_SESSION_UPDATED]: LeadCaptureSessionUpdatedPayload;
+  [SOCKET_EVENTS.CALL_RINGING]: CallRingingEvent;
+  [SOCKET_EVENTS.CALL_UPDATED]: CallUpdatedEvent;
+  [SOCKET_EVENTS.CALL_RING_STOPPED]: CallRingStoppedEvent;
 
   // Agentes internos (sala user:{dono da conversa})
   [SOCKET_EVENTS.INTERNAL_AGENT_RUN_STARTED]: InternalAgentRunStartedEvent;

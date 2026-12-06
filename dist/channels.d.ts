@@ -2,6 +2,7 @@ import { ObjectId } from 'mongodb';
 import { PaginationQuery, ListResponse, GenericQueryOptions, ExtendedStatus } from './common';
 import type { ChannelWarmup } from './credits';
 import type { DistributionConfig } from './distribution';
+import type { ChannelCallsConfig, CallCapabilities } from './calls';
 export interface EmailChannelConfig {
     domainId: string;
     emailAddress: string;
@@ -215,6 +216,8 @@ export interface Channel {
     expirationConfig?: ChannelExpirationConfig;
     /** Transcrição automática de áudios/vídeos recebidos — ausente = tudo habilitado */
     transcriptionConfig?: ChannelTranscriptionConfig;
+    /** Ligações pelo canal — ausente = ligado (use isChannelCallsEnabled) */
+    callsConfig?: ChannelCallsConfig;
     /** Pesquisa CSAT no encerramento — ausente = desligado */
     satisfactionConfig?: ChannelSatisfactionConfig;
     /** Auto-resposta fora do horário comercial — ausente = desligado */
@@ -258,6 +261,7 @@ export type ChannelResponse = Omit<Channel, '_id' | 'createdAt' | 'updatedAt' | 
     createdAt: string;
     updatedAt: string;
     capabilities?: string[];
+    callCapabilities?: CallCapabilities;
     members?: Array<{
         id: string;
         name: string;
@@ -323,6 +327,8 @@ export interface UpdateChannelRequest {
     expirationConfig?: ChannelExpirationConfig;
     /** Transcrição automática de áudios/vídeos recebidos — ausente = tudo habilitado */
     transcriptionConfig?: ChannelTranscriptionConfig;
+    /** Ligações pelo canal — ausente = ligado */
+    callsConfig?: ChannelCallsConfig;
     /** Pesquisa CSAT no encerramento — ausente = desligado */
     satisfactionConfig?: ChannelSatisfactionConfig;
     /** Auto-resposta fora do horário comercial — ausente = desligado */

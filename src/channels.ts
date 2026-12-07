@@ -76,6 +76,13 @@ export interface ChannelTranscriptionConfig {
   audio: boolean;
   /** Transcrever automaticamente vídeos recebidos */
   video: boolean;
+  /** Gravar e transcrever ligações — ausente = DESLIGADO (use isCallRecordingEnabled) */
+  calls?: boolean;
+}
+
+/** Ao contrário de áudio/vídeo, para ligações o campo ausente conta como desligado. */
+export function isCallRecordingEnabled(config?: ChannelTranscriptionConfig): boolean {
+  return config?.calls === true;
 }
 
 // ============================================================================

@@ -56,7 +56,11 @@ export interface ChannelTranscriptionConfig {
     audio: boolean;
     /** Transcrever automaticamente vídeos recebidos */
     video: boolean;
+    /** Gravar e transcrever ligações — ausente = DESLIGADO (use isCallRecordingEnabled) */
+    calls?: boolean;
 }
+/** Ao contrário de áudio/vídeo, para ligações o campo ausente conta como desligado. */
+export declare function isCallRecordingEnabled(config?: ChannelTranscriptionConfig): boolean;
 /**
  * Opção de resposta da pesquisa CSAT. Escala fixa: menor = melhor
  * (1=Ótimo … 5=Péssimo). O contato pode responder com o número, o emoji

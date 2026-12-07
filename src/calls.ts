@@ -50,7 +50,52 @@ export interface CallResponse {
   answeredAt?: string;
   endedAt?: string;
   durationSec?: number;
+  /** Recording state. Present only when the call was recorded. */
+  recording?: CallRecordingInfo;
+  /** Transcription state. `segments` come only in the detail (GET /calls/:id). */
+  transcription?: CallTranscriptionInfo;
   createdAt: string;
+}
+
+export type CallRecordingStatus = 'recording' | 'processing' | 'ready' | 'failed';
+
+export interface CallRecordingInfo {
+  status: CallRecordingStatus;
+  durationSec?: number;
+  bytes?: number;
+}
+
+export type CallTranscriptionStatus = 'processing' | 'done' | 'no_credits' | 'failed';
+
+export interface CallTranscriptSegment {
+  /** customer = the other side; company = our side. */
+  side: 'customer' | 'company';
+  /** Offset from the start of the recording, in milliseconds. */
+  startMs: number;
+  text: string;
+}
+
+export interface CallTranscriptionInfo {
+  status: CallTranscriptionStatus;
+  /** True when the call was longer than CALL_TRANSCRIPTION_MAX_MINUTES. */
+  truncated?: boolean;
+  segments?: CallTranscriptSegment[];
+}
+
+/** Longest stretch of a call that gets transcribed, in minutes. */
+export const CALL_TRANSCRIPTION_MAX_MINUTES = 60;
+
+/** Short-lived signed link to the recording (GET /calls/:id/recording). */
+export interface CallRecordingUrlResponse {
+  url: string;
+  expiresAt: string;
+}
+
+/** Cost shown next to the "record and transcribe calls" option. */
+export interface CallRecordingCostResponse {
+  transcriptionCreditsPerCallMinute: number | null;
+  storageMbPerCallMinute: number;
+  storageCreditsPerGbMonth: number | null;
 }
 
 export interface ListCallsQuery {

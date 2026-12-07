@@ -44,7 +44,7 @@ export type AssignmentStrategy = 'manual' | 'sequential' | 'fixed_operator' | 'f
  | 'lead_owner'
 /** Conversa nova de cliente que respondeu a uma campanha com "vincular respostas" ligado (2026-11-05). */
  | 'campaign_reply'
-/** Ligação recebida atendida por um usuário pelo navegador (módulo de ligações, 2026-12-06). */
+/** Ligação de voz atendida pelo navegador: recebida, atendida por um usuário, ou feita, atendida pelo cliente (módulo de ligações, 2026-12-06). */
  | 'call_answered';
 /** Por que o responsável pelo lead NÃO recebeu a conversa (2026-10-01). */
 export type LeadOwnerSkipReason = 

@@ -1,6 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CHANNEL_LIST_TYPES = exports.DEFAULT_CHANNEL_INACTIVITY_TRANSFER_CONFIG = exports.DEFAULT_CHANNEL_SATISFACTION_CONFIG = void 0;
+exports.isCallRecordingEnabled = isCallRecordingEnabled;
+/** Ao contrário de áudio/vídeo, para ligações o campo ausente conta como desligado. */
+function isCallRecordingEnabled(config) {
+    return config?.calls === true;
+}
 /**
  * Pesquisa padrão do sistema — FONTE ÚNICA (2026-09-23). A tela do canal
  * pré-preenche com ela, e o nó "CSAT — Satisfação do Cliente" do workflow a

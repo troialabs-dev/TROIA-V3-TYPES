@@ -9,7 +9,10 @@
  *   (Two-Phase Fetch) and never persisted.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.CALL_TRANSCRIPTION_MAX_MINUTES = void 0;
 exports.isChannelCallsEnabled = isChannelCallsEnabled;
+/** Longest stretch of a call that gets transcribed, in minutes. */
+exports.CALL_TRANSCRIPTION_MAX_MINUTES = 60;
 function isChannelCallsEnabled(config) {
     return config?.enabled !== false;
 }

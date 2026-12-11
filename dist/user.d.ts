@@ -2,6 +2,7 @@ import { ObjectId } from 'mongodb';
 import { TenantAwareDocument, FullTenantDocument, ActiveStatus, PaginationQuery, GenericQueryOptions, ListResponse } from "./common";
 import type { DeviceClientHints, DeviceInfo } from './device';
 import type { LevelResponse } from './levels';
+import type { AppLanguage } from './locale';
 export interface User extends FullTenantDocument {
     email: string;
     firstName: string;
@@ -68,7 +69,8 @@ export interface UserMcpTokenMetadata {
 }
 export interface UserPreferences {
     theme: 'light' | 'dark' | 'auto';
-    language: string;
+    /** Idioma da pessoa. Ausente = "Igual à empresa". */
+    language?: AppLanguage;
     timezone: string;
     dateFormat: string;
     timeFormat: '12h' | '24h';
@@ -479,6 +481,8 @@ export interface UserResponse {
         name: string;
     }>;
     preferences: UserPreferences;
+    /** Idioma em uso: pessoa → empresa → pt-BR. Calculado pelo servidor. */
+    effectiveLanguage?: AppLanguage;
     permissions: UserPermissions;
     emailVerified?: boolean;
     phoneVerified?: boolean;

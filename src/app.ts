@@ -38,6 +38,8 @@ export interface App extends FullBaseDocument {
   vapidKeys?: VapidKeys;
   /** Mostra o motor da TroiaChat nas telas de entrada; ausente = não. */
   loginEngine?: boolean;
+  /** Endereço base do Academy da marca (ex.: https://academy.troiachat.com). Vazio = o link 'Ver como funciona' não aparece. */
+  academyUrl?: string;
 }
 
 export interface VapidKeys {
@@ -69,6 +71,8 @@ export interface CreateAppRequest {
   apiUrl?: string;
   mcpUrl?: string;
   support?: AppSupport;
+  /** Endereço base do Academy da marca (ex.: https://academy.troiachat.com). Vazio = o link 'Ver como funciona' não aparece. */
+  academyUrl?: string;
 }
 
 export interface UpdateAppRequest {
@@ -91,6 +95,8 @@ export interface UpdateAppRequest {
   pwaIcons?: PwaIcons;
   /** Mostra o motor da TroiaChat nas telas de entrada; ausente = não. */
   loginEngine?: boolean;
+  /** Endereço base do Academy da marca (ex.: https://academy.troiachat.com). Vazio = o link 'Ver como funciona' não aparece. */
+  academyUrl?: string;
 }
 
 export type AppStatus = ActiveStatus;
@@ -128,6 +134,8 @@ export interface AppResponse {
   pwaIcons?: PwaIcons;
   /** Mostra o motor da TroiaChat nas telas de entrada; ausente = não. */
   loginEngine: boolean;
+  /** Endereço base do Academy da marca (ex.: https://academy.troiachat.com). Vazio = o link 'Ver como funciona' não aparece. */
+  academyUrl?: string;
   createdAt: string;
   updatedAt: string;
   // Phase A — provider capability flags

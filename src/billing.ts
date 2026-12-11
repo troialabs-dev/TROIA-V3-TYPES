@@ -4,6 +4,7 @@
  */
 
 import type { CreditPot, SubscriptionDiscount } from './credits';
+import type { AppLanguage } from './locale';
 
 /**
  * Situação da assinatura no motor de cobrança.
@@ -140,6 +141,10 @@ export interface BillingCharge {
   duplicatePayments?: { paymentId: string; at: Date; amount: number }[];
   /** Troca de plano que esta cobrança paga, com os créditos a mais. */
   upgradeTo?: { planId: string; creditsDelta: number };
+  /** Só em `credit_pack` / `auto_recharge`: o que a compra entrega e o preço por mil que valeu. */
+  pack?: { credits: number; pricePerThousand: number; ledgerIds?: string[] };
+  /** Chave de idempotência do pedido: `one_off`, `credit_pack` (vem do cliente) e `auto_recharge` (determinística). */
+  requestKey?: string;
   /** Registro do pagamento "recebido por fora" feito por um admin. */
   manualPayment?: ManualPaymentRecord;
   /** Quando o pagamento foi estornado/revertido. */
@@ -177,12 +182,24 @@ export interface CreditDelivery {
   at: Date;
 }
 
+/** Moeda de cobrança. */
+export type BillingCurrency = 'BRL' | 'USD';
+
+/** Preço dos créditos extras por mil créditos, por moeda, definido pelo admin do app. */
+export interface CreditPackPricing {
+  perThousand: Partial<Record<BillingCurrency, number>>;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 /** Configuração de cobrança do app. */
 export interface AppBillingSettings {
   /** Liga o robô de cobrança. Ausente = desligado. */
   chargeRobotEnabled?: boolean;
   /** Recusa (401) o aviso do Asaas com token ausente ou errado. Ausente = desligado. */
   webhookTokenEnforced?: boolean;
+  /** Preço por mil créditos dos créditos extras. Ausente = a compra não é oferecida. */
+  creditPackPricing?: CreditPackPricing;
 }
 
 /** Cobrança como o admin vê (datas em ISO). */
@@ -661,6 +678,8 @@ export interface PublicOneOffView {
   description?: string;
   /** Nome de quem paga: a empresa (cliente) ou a pessoa (quem ainda não é cliente). */
   payerName: string;
+  /** Idioma da empresa da cobrança; a página usa quando a pessoa não escolheu nem o navegador decide. */
+  companyLanguage?: AppLanguage;
   amount: number;
   dueAt: string;
   state: PublicOneOffState;

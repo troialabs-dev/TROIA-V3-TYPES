@@ -17,6 +17,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 // Common types
 __exportStar(require("./common"), exports);
 // Core modules
+__exportStar(require("./locale"), exports);
 __exportStar(require("./app"), exports);
 __exportStar(require("./companies"), exports);
 __exportStar(require("./company-deletion"), exports);
@@ -95,6 +96,8 @@ __exportStar(require("./campaigns"), exports);
 __exportStar(require("./audiences"), exports);
 // Quick Messages (canned responses for the chat composer)
 __exportStar(require("./quick-messages"), exports);
+__exportStar(require("./saved-views"), exports);
+__exportStar(require("./filter-counts"), exports);
 // Databases module (multi-purpose data segregation)
 __exportStar(require("./databases"), exports);
 // AI Agents modules (Phase 1)

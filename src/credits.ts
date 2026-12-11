@@ -1,6 +1,6 @@
 // TROIA-V3-TYPES/src/credits.ts
 
-import type { BillingPaymentMethod } from './billing';
+import type { BillingCurrency, BillingPaymentMethod } from './billing';
 
 // === Credit Categories (enum — single source of truth for debit calls) ===
 export enum CreditCategory {
@@ -256,6 +256,8 @@ export interface CreditSubscription {
     thresholdBalance: number;
     rechargeAmount: number;
     maxRechargesPerCycle?: number;
+    pausedAt?: string;
+    pausedReason?: AutoRechargePauseReason;
   };
 
   paymentMethod: BillingPaymentMethod;
@@ -434,6 +436,7 @@ export interface SubscribePlanRequest {
   discount?: SubscriptionDiscount;
 }
 
+/** @deprecated Compra antiga de créditos; removida no lançamento de tipos da parte 2. Use `BuyCreditPackRequest`. */
 export interface PurchaseCreditsRequest {
   amount: number;
   paymentMethod: CreditPaymentMethod;
@@ -447,6 +450,60 @@ export interface UpdateAutoRechargeRequest {
   rechargeAmount?: number;
   maxRechargesPerCycle?: number;
 }
+
+export type AutoRechargePauseReason = 'card_refused' | 'provider_unavailable';
+
+export interface AutoRechargeSettings {
+  enabled: boolean;
+  thresholdBalance: number;
+  rechargeAmount: number;
+  maxRechargesPerCycle: number;
+  pausedAt?: string;
+  pausedReason?: AutoRechargePauseReason;
+}
+
+/** Pacote de créditos extras ainda não quitado. */
+export interface OpenCreditPack {
+  id: string;
+  credits: number;
+  amount: number;
+  currency: BillingCurrency;
+  method: 'credit_card' | 'pix';
+  state: 'waiting_pix' | 'in_analysis';
+  pix?: { qrCode: string; copyPaste: string; expiresAt: string };
+}
+
+/** O que a tela de compra de créditos extras pode oferecer a esta empresa. */
+export interface CreditPackOffer {
+  available: boolean;
+  unavailableReason?: 'no_price' | 'no_subscription';
+  currency: BillingCurrency;
+  pricePerThousand: number;
+  minCredits: number;
+  maxCredits: number;
+  ready: { credits: number; amount: number }[];
+  methods: ('credit_card' | 'pix')[];
+  openPack: OpenCreditPack | null;
+  autoRecharge: {
+    available: boolean;
+    unavailableReason?: 'robot_off' | 'no_price' | 'no_subscription';
+    settings: AutoRechargeSettings | null;
+  };
+}
+
+export interface BuyCreditPackRequest {
+  credits: number;
+  paymentMethod: 'credit_card' | 'pix';
+  cardIndex?: number;
+  newCard?: AddCardRequest;
+  requestKey: string;
+}
+
+export type BuyCreditPackResult =
+  | { outcome: 'paid'; credits: number }
+  | { outcome: 'pix'; pack: OpenCreditPack }
+  | { outcome: 'in_analysis'; pack: OpenCreditPack }
+  | { outcome: 'refused'; reason: string };
 
 export interface CreateCreditAlertRequest {
   trigger: {
@@ -494,6 +551,8 @@ export interface CreditDashboardResponse {
     thresholdBalance: number;
     rechargeAmount: number;
     maxRechargesPerCycle?: number;
+    pausedAt?: string;
+    pausedReason?: AutoRechargePauseReason;
   };
 }
 

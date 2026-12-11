@@ -3,6 +3,7 @@ import { TenantAwareDocument, FullTenantDocument, ActiveStatus, PaginationQuery,
 import type { DeviceClientHints, DeviceInfo } from './device';
 import type { LevelResponse } from './levels';
 import { getDefaultNotificationTypesForChannel } from './notifications';
+import type { AppLanguage } from './locale';
 
 export interface User extends FullTenantDocument {
   email: string;
@@ -80,7 +81,8 @@ export interface UserMcpTokenMetadata {
 
 export interface UserPreferences {
   theme: 'light' | 'dark' | 'auto';
-  language: string;
+  /** Idioma da pessoa. Ausente = "Igual à empresa". */
+  language?: AppLanguage;
   timezone: string;
   dateFormat: string;
   timeFormat: '12h' | '24h';
@@ -532,6 +534,8 @@ export interface UserResponse {
   levelName?: string | null;      // populated in list responses — nome do nível (coluna Nível)
   teams?: Array<{ id: string; name: string }>; // populated in list responses — equipes (coluna Equipes)
   preferences: UserPreferences;
+  /** Idioma em uso: pessoa → empresa → pt-BR. Calculado pelo servidor. */
+  effectiveLanguage?: AppLanguage;
   permissions: UserPermissions;
   emailVerified?: boolean;
   phoneVerified?: boolean;        // Phase C — validado via código WhatsApp

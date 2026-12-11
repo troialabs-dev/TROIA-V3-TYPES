@@ -1,4 +1,5 @@
 export * from './common';
+export * from './locale';
 export * from './app';
 export * from './companies';
 export * from './company-deletion';
@@ -55,6 +56,8 @@ export * from './template-render';
 export * from './campaigns';
 export * from './audiences';
 export * from './quick-messages';
+export * from './saved-views';
+export * from './filter-counts';
 export * from './databases';
 export * from './ai-agents';
 export * from './agent-prompt-tags';

@@ -2,6 +2,7 @@
 export * from './common';
 
 // Core modules
+export * from './locale';
 export * from './app';
 export * from './companies';
 export * from './company-deletion';
@@ -97,6 +98,8 @@ export * from './audiences';
 
 // Quick Messages (canned responses for the chat composer)
 export * from './quick-messages';
+export * from './saved-views';
+export * from './filter-counts';
 
 // Databases module (multi-purpose data segregation)
 export * from './databases';

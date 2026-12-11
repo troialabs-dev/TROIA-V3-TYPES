@@ -215,6 +215,12 @@ export interface CRMDashboardRequest extends DateRangeFilter {
   teamId?: string;
 }
 
+export interface CrmReportTrend {
+  previousPeriod: number;
+  change: number;           // Percentage change
+  direction: 'up' | 'down' | 'stable';
+}
+
 export interface CRMDashboardResponse {
   leads: {
     total: number;
@@ -224,11 +230,9 @@ export interface CRMDashboardResponse {
     lost: number;
     conversionRate: number;
     totalValue: number;
-    trend: {
-      previousPeriod: number;
-      change: number;           // Percentage change
-      direction: 'up' | 'down' | 'stable';
-    };
+    trend: CrmReportTrend;
+    /** variação de cada indicador do resumo contra o período anterior */
+    trends?: { won: CrmReportTrend; conversionRate: CrmReportTrend; totalValue: CrmReportTrend };
   };
   activities: {
     total: number;
@@ -237,6 +241,7 @@ export interface CRMDashboardResponse {
     pending: number;
     completionRate: number;
     overdueRate: number;
+    trend?: CrmReportTrend;
   };
   funnels: Array<{
     id: string;

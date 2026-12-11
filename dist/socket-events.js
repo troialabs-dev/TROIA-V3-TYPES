@@ -91,6 +91,7 @@ exports.SOCKET_EVENTS = {
     TEAM_HEARTBEAT: 'team:heartbeat', // Client heartbeat to keep presence alive
     // Credit Payment Events
     CREDIT_PAYMENT_CONFIRMED: 'credit:payment:confirmed', // PIX payment confirmed via webhook
+    CREDIT_PACK_SETTLED: 'credit:pack-settled', // Credit pack / auto-recharge paid and credited
     // History Import Events (Importação de Histórico WhatsApp)
     HISTORY_IMPORT_QR: 'history-import:qr',
     HISTORY_IMPORT_STATUS: 'history-import:status',

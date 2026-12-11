@@ -4,6 +4,7 @@ import type { DistributionConfig } from './distribution';
 import type { TenantThemeOverrides } from './theme';
 import type { CompanyCard, CompanyCardResponse, CreditBalance, CreditSubscription, CreditAlert, CreditInvoice } from './credits';
 import type { UserResponse } from './user';
+import type { AppLanguage } from './locale';
 
 export type CompanyDocumentType = 'CPF' | 'CNPJ';
 
@@ -106,6 +107,8 @@ export interface Company extends FullTenantDocument {
   documentType?: CompanyDocumentType;
   status: ActiveStatus;
   defaultCountryCode?: string;
+  /** Idioma da empresa. Ausente = português. */
+  language?: AppLanguage;
   /** IANA timezone (ex.: 'America/Sao_Paulo'). Default de exibição: America/Sao_Paulo. */
   timezone?: string;
   address: Address;
@@ -213,6 +216,8 @@ export interface CreateCompanyRequest {
   email: string;
   phone?: string;
   website?: string;
+  /** Idioma da empresa. Ausente = português. */
+  language?: AppLanguage;
   address: Address;
   user: {
     firstName: string;
@@ -232,6 +237,8 @@ export interface UpdateCompanyRequest {
   documentType?: CompanyDocumentType;
   status?: ActiveStatus;
   defaultCountryCode?: string;
+  /** Idioma da empresa. Ausente = português. */
+  language?: AppLanguage;
   timezone?: string;
   address?: Partial<Address>;
   defaultAssignmentConfig?: DistributionConfig;
@@ -269,6 +276,8 @@ export interface CompanyResponse {
   appId: string;
   status: ActiveStatus;
   defaultCountryCode?: string;
+  /** Idioma da empresa. Ausente = português. */
+  language?: AppLanguage;
   timezone?: string;
   address: Address;
   defaultAssignmentConfig?: DistributionConfig;

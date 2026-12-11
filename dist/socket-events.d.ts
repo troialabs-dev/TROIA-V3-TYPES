@@ -71,6 +71,7 @@ export declare const SOCKET_EVENTS: {
     readonly TEAM_UNREAD_COUNT: "team:unread-count";
     readonly TEAM_HEARTBEAT: "team:heartbeat";
     readonly CREDIT_PAYMENT_CONFIRMED: "credit:payment:confirmed";
+    readonly CREDIT_PACK_SETTLED: "credit:pack-settled";
     readonly HISTORY_IMPORT_QR: "history-import:qr";
     readonly HISTORY_IMPORT_STATUS: "history-import:status";
     readonly HISTORY_IMPORT_PROGRESS: "history-import:progress";
@@ -719,6 +720,16 @@ export interface CampaignCompletedEvent {
     completedAt: string;
 }
 /**
+ * Credit Pack Settled Event
+ * Server-to-Client: a credit pack or an auto-recharge was paid and its credits delivered
+ */
+export interface CreditPackSettledEvent {
+    companyId: string;
+    chargeId: string;
+    kind: 'credit_pack' | 'auto_recharge';
+    credits: number;
+}
+/**
  * Credit Payment Confirmed Event
  * Server-to-Client: PIX payment confirmed via Asaas webhook
  */
@@ -804,6 +815,7 @@ export interface SocketEventMap {
     [SOCKET_EVENTS.TEAM_USER_OFFLINE]: TeamUserOfflineEvent;
     [SOCKET_EVENTS.TEAM_UNREAD_COUNT]: TeamUnreadCountEvent;
     [SOCKET_EVENTS.CREDIT_PAYMENT_CONFIRMED]: CreditPaymentConfirmedEvent;
+    [SOCKET_EVENTS.CREDIT_PACK_SETTLED]: CreditPackSettledEvent;
     [SOCKET_EVENTS.NOTIFICATION_SOUND]: SoundNotificationEvent;
     [SOCKET_EVENTS.LEAD_CAPTURE_SESSION_UPDATED]: LeadCaptureSessionUpdatedPayload;
     [SOCKET_EVENTS.CALL_RINGING]: CallRingingEvent;

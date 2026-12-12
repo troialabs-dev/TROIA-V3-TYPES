@@ -344,7 +344,7 @@ export interface FormSubmissionMetadata {
  * (`checklists`): captura por QR, automação ("Salvar formulário") e a aba
  * Formulários do lead. Ausente = link público (respostas antigas).
  */
-export type FormSubmissionSource = 'public_link' | 'automation' | 'lead_capture' | 'lead';
+export type FormSubmissionSource = 'public_link' | 'automation' | 'lead_capture' | 'lead' | 'ticket';
 
 export interface FormSubmission extends TenantAwareDocument {
   formId: string;
@@ -355,6 +355,8 @@ export interface FormSubmission extends TenantAwareDocument {
   source?: FormSubmissionSource;
   /** Lead da resposta, quando ela foi gravada num lead. */
   leadId?: string;
+  /** Ticket da resposta, quando ela foi gravada num ticket. */
+  ticketId?: string;
 }
 
 /**

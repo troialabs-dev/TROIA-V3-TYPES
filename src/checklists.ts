@@ -1,4 +1,4 @@
-import type { FormField, FormAnswer, FormType, ChecklistSettings } from './forms';
+import type { FormField, FormAnswer, FormType, ChecklistSettings, FormStyling, FormContactDataSettings } from './forms';
 import type { ActorType } from './common';
 import type { AssignmentContext } from './assignment-context';
 
@@ -59,6 +59,10 @@ export interface Checklist {
    * aplicação é ligada a um lead. Ausente = sem lead, ou anterior a 29/09/2026.
    */
   contactId?: string;
+  /** Cliente (helpdesk) da aplicação ligada a um ticket. Ausente = sem cliente. */
+  customerId?: string;
+  /** Como o envio foi feito. Gravado no envio; ausente = ainda não enviado. */
+  submittedVia?: 'user' | 'public_link';
   unitId?: string;
   /**
    * Fencing de idempotência do sorteio diário ('YYYY-MM-DD' no fuso do
@@ -99,11 +103,20 @@ export interface ChecklistResponse extends Omit<Checklist, '_id'> {
   assigneeName?: string;
   unitName?: string;
   templateName?: string;
+  /** Nome do contato que respondeu (montado na leitura a partir de `contactId`). */
+  contactName?: string;
+  /**
+   * Token do link público. Só preenchido por `GET /by-entity` em sessão de
+   * pessoa e por `POST /:id/public-link`.
+   */
+  publicToken?: string;
 }
 
 export interface CreateChecklistRequest {
   templateId: string;
   assigneeId: string;
+  customerId?: string;
+  contactId?: string;
   unitId?: string;
   linkedEntity?: ChecklistLinkedEntity;
   dueMinutes?: number;
@@ -155,4 +168,25 @@ export interface ChecklistQuery {
     dateFrom?: string;
     dateTo?: string;
   };
+}
+
+/** O que a página pública do link mostra (sem dados internos da aplicação). */
+export interface ChecklistPublicView {
+  name: string;
+  description?: string;
+  fields: FormField[];
+  styling?: FormStyling;
+  thankYouMessage?: string;
+  thankYouRedirectUrl?: string;
+  askContact: boolean;
+  contactData?: FormContactDataSettings;
+}
+
+export interface SubmitChecklistPublicRequest {
+  answers: Array<{ fieldId: string; value: unknown }>;
+  contact?: { name?: string; phone?: string; email?: string };
+}
+
+export interface ChecklistPublicLinkResponse {
+  publicToken: string;
 }

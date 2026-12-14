@@ -150,6 +150,9 @@ export interface ChannelDisconnectInfo {
     code?: string;
     source: 'official_provider' | 'gateway' | 'health_check';
     at: string;
+    providerCode?: string;
+    providerMessage?: string;
+    selfHealing?: boolean;
 }
 /**
  * Qualidade do número na Meta (WhatsApp oficial). `unknown` = a Meta ainda não

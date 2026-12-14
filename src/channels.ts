@@ -221,6 +221,9 @@ export interface ChannelDisconnectInfo {
   code?: string;        // ex: '190', 'health_check_failed', 'gateway'
   source: 'official_provider' | 'gateway' | 'health_check';
   at: string;           // ISO timestamp
+  providerCode?: string;    // código cru do WhatsApp, como texto (ex: '500', '405')
+  providerMessage?: string; // mensagem crua do WhatsApp (ex: 'biz vname fetch error')
+  selfHealing?: boolean;    // true = o motor continua tentando sozinho, sem ação do cliente
 }
 
 /**

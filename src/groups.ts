@@ -1,5 +1,5 @@
 // Group Types - Sistema de grupos multi-canal
-import { PaginationQuery, ListResponse } from './common';
+import { ActorType, PaginationQuery, ListResponse } from './common';
 
 export interface Group {
   id: string;
@@ -16,7 +16,19 @@ export interface Group {
   channelId: string;           // Channel onde grupo existe
 
   // Metadata
-  createdBy: string;           // User que criou
+  /**
+   * Quem criou o grupo. OPCIONAL desde 2026-08-30.
+   *
+   * Era obrigatório e valia `'system'` para TODO grupo: o `preprocessCreate`
+   * do repository montava um objeto novo e cravava a palavra, descartando o id
+   * que o service passava. As três checagens "admin OU o criador" comparavam
+   * um id com a palavra `'system'` e nunca abriam pelo lado do criador.
+   *
+   * Grupo anterior a essa data não tem a informação — e ausente é a verdade.
+   * Ver `CreatorStamp` em `common.ts`.
+   */
+  createdBy?: string;
+  createdByType?: ActorType;
   participantsCount: number;   // Cache do número de participantes
   messagesCount: number;       // Cache do número de mensagens
 
@@ -26,6 +38,11 @@ export interface Group {
     onlyAdminsCanEdit?: boolean;
     allowMemberAdd?: boolean;
   };
+
+  // Mute preference per-user — lista de userIds que silenciaram notificações
+  // deste grupo. Toggle via POST /conversations/:id/mute|unmute (backend roteia
+  // pro Group quando conv é de grupo).
+  mutedBy?: string[];
 
   // Dates
   createdAt: string;

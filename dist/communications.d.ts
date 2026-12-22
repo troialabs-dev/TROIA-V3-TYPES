@@ -5,11 +5,14 @@
 import { MediaData } from './gateway';
 import { Contact } from './contacts';
 import { Group } from './groups';
+import type { WhatsAppTemplateComponent } from './templates';
 export interface EmailData {
     to: string | string[];
     from?: string;
     cc?: string | string[];
     bcc?: string | string[];
+    /** Address(es) that receive the answer when the recipient hits "Reply". */
+    replyTo?: string | string[];
     subject: string;
     html?: string;
     text?: string;
@@ -17,10 +20,14 @@ export interface EmailData {
 }
 export interface EmailAttachment {
     filename: string;
+    /** Base64 string or binary. Use `content` OR `path`. */
     content?: string | ArrayBuffer;
+    /** Public URL of the file — the provider downloads it at send time. */
     path?: string;
     contentType?: string;
     encoding?: string;
+    /** Inline attachment: the HTML references it with `src="cid:<contentId>"`. */
+    contentId?: string;
 }
 export interface MessageData {
     contact?: Contact;
@@ -28,7 +35,15 @@ export interface MessageData {
     message?: string;
     messageId?: string;
     replyToMessageId?: string;
-    type?: 'text' | 'media' | 'image' | 'video' | 'audio' | 'document' | 'location' | 'contact' | 'contacts' | 'reaction';
+    /**
+     * true when the quoted message was sent by us (outbound). WhatsApp matches a
+     * quote by id + author: quoting our own message with the contact as author
+     * makes the recipient's phone drop the quote silently (incident 2026-11-09).
+     */
+    replyToFromMe?: boolean;
+    /** Text of the quoted message, so the provider can embed the quote preview. */
+    replyToText?: string;
+    type?: 'text' | 'media' | 'image' | 'video' | 'audio' | 'document' | 'location' | 'contact' | 'contacts' | 'poll' | 'reaction' | 'edit' | 'delete';
     media?: MediaData;
     /** @deprecated Use media.url instead */
     mediaUrl?: string;
@@ -42,6 +57,11 @@ export interface MessageData {
         name?: string;
         address?: string;
     };
+    poll?: {
+        name: string;
+        options: string[];
+        selectableCount?: number;
+    };
     contactData?: {
         name: string;
         phone?: string;
@@ -51,6 +71,14 @@ export interface MessageData {
     reaction?: {
         emoji: string;
         targetMessageId: string;
+        fromMe?: boolean;
+    };
+    edit?: {
+        targetMessageId: string;
+        newText: string;
+    };
+    revoke?: {
+        targetMessageId: string;
     };
     interactiveData?: Record<string, unknown>;
 }
@@ -58,7 +86,7 @@ export interface WebhookData {
     url: string;
     method?: 'POST' | 'PUT' | 'PATCH';
     headers?: Record<string, string>;
-    body: any;
+    body: unknown;
     timeout?: number;
 }
 /**
@@ -67,7 +95,7 @@ export interface WebhookData {
  * Supports both WhatsApp Business API (requires approval) and Gateway (no approval needed)
  */
 export interface TemplateMessageData {
-    recipientPhone: string;
+    recipientIdentifier: string;
     recipientName?: string;
     templateName: string;
     language?: string;
@@ -75,8 +103,9 @@ export interface TemplateMessageData {
     components?: Array<{
         type: 'header' | 'body' | 'footer' | 'button';
         parameters?: Array<{
-            type: 'text' | 'image' | 'video' | 'document';
+            type: 'text' | 'payload' | 'image' | 'video' | 'document' | 'location';
             text?: string;
+            payload?: string;
             image?: {
                 link: string;
             };
@@ -87,15 +116,34 @@ export interface TemplateMessageData {
                 link: string;
                 filename?: string;
             };
+            location?: {
+                latitude: number;
+                longitude: number;
+                name?: string;
+                address?: string;
+            };
         }>;
         sub_type?: 'url' | 'quick_reply';
-        index?: number;
+        index?: number | string;
     }>;
+    providerComponents?: WhatsAppTemplateComponent[];
     renderedContent?: string;
+    messageId?: string;
     headerMedia?: {
-        type: 'image' | 'video' | 'document';
+        type: 'image' | 'video' | 'document' | 'audio';
         url: string;
         filename?: string;
+    };
+    location?: {
+        latitude: number;
+        longitude: number;
+        name?: string;
+        address?: string;
+    };
+    contactData?: {
+        name: string;
+        phone?: string;
+        email?: string;
     };
 }
 /**
@@ -105,4 +153,10 @@ export interface SendTemplateResult {
     success: boolean;
     providerMessageId?: string;
     error?: string;
+    /**
+     * Código numérico do erro do provider (ex.: 131047 da Meta), quando houver.
+     * O texto de `error` é para humano; a decisão de máquina lê ESTE campo —
+     * classificar por substring de mensagem é frágil (NUNCA #103).
+     */
+    errorCode?: number;
 }

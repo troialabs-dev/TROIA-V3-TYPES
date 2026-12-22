@@ -21,6 +21,19 @@ import {
   ProviderRateLimits,
   QualityRating
 } from './providers';
+import type { MetaNumberRating } from './channels';
+
+/**
+ * Última leitura da Meta sobre o número (WhatsApp oficial). Guarda o número a
+ * que se refere: depois de reconectar com outro número a nota velha não vale.
+ */
+export interface MetaNumberSnapshot {
+  phoneNumberId: string;
+  rating: MetaNumberRating;
+  messagingLimit?: string;
+  nameStatus?: string;
+  checkedAt: Date;
+}
 
 // Base CompanyIntegration interface
 export interface CompanyIntegration {
@@ -41,6 +54,8 @@ export interface CompanyIntegration {
   rateLimits?: ProviderRateLimits;  // Custom rate limits for this integration
   qualityRating?: QualityRating;    // WhatsApp quality rating (green, yellow, red)
   qualityRatingUpdatedAt?: Date;    // When quality rating was last updated
+  /** O que a Meta disse do número na última leitura (WhatsApp oficial). */
+  metaNumber?: MetaNumberSnapshot;
 
   createdAt: Date;
   updatedAt: Date;
@@ -52,7 +67,7 @@ export interface CompanyIntegration {
 
 export interface IntegrationConfig {
   // Generic fields for providers not yet specifically typed
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 // Integration credentials (encrypted in database) - using shared type from providers
@@ -93,7 +108,7 @@ export interface CompanyIntegrationResponse {
   // Instance management fields (for providers like Gateway)
   instanceKey?: string;      // Key da instância no provider
   instanceToken?: string;    // Token da instância no provider
-  instanceData?: any;        // Dados completos da instância
+  instanceData?: Record<string, unknown>;        // Dados completos da instância
 
   createdAt: string;
   updatedAt: string;
@@ -140,20 +155,20 @@ export interface UpdateCompanyIntegrationRequest {
   // Instance management fields (for providers like Gateway)
   instanceKey?: string;      // Key da instância no provider
   instanceToken?: string;    // Token da instância no provider
-  instanceData?: any;        // Dados completos da instância
+  instanceData?: Record<string, unknown>;        // Dados completos da instância
 }
 
 // Integration test types
 export interface TestIntegrationRequest {
   integrationId: string;
   testType: 'send_email' | 'send_message' | 'send_webhook';
-  testData?: Record<string, any>;
+  testData?: Record<string, unknown>;
 }
 
 export interface TestIntegrationResponse {
   success: boolean;
   message: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
   executedAt: Date;
 }
 
@@ -161,7 +176,7 @@ export interface TestIntegrationResponse {
 export interface SyncIntegrationRequest {
   integrationId: string;
   syncType: 'full' | 'incremental' | 'contacts' | 'messages';
-  options?: Record<string, any>;
+  options?: Record<string, unknown>;
 }
 
 export interface SyncIntegrationResponse {

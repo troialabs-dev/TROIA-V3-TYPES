@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import type { ActorType } from './common';
 
 /**
  * Template Status Lifecycle
@@ -42,6 +43,25 @@ export interface TemplateVariable {
 }
 
 /**
+ * Mídia do cabeçalho de um template (2026-08-29).
+ *
+ * Duas coisas diferentes usam esta informação, e confundi-las custa caro:
+ *  - APROVAR o template exige um identificador de upload da Meta
+ *    (`example.header_handle`), gerado uma única vez a partir de um arquivo
+ *    de exemplo.
+ *  - ENVIAR exige apenas uma URL pública, que pode mudar a cada disparo —
+ *    é o caso da nota fiscal gerada dentro do workflow.
+ *
+ * Este campo guarda a URL usada no ENVIO. O identificador de aprovação vive
+ * em `WhatsAppTemplateComponent.example.header_handle`.
+ */
+export interface TemplateHeaderMedia {
+  type: 'image' | 'video' | 'document';
+  url: string;
+  filename?: string;
+}
+
+/**
  * WhatsApp Template Component (Meta format)
  */
 export interface WhatsAppTemplateComponent {
@@ -53,6 +73,12 @@ export interface WhatsAppTemplateComponent {
   example?: {
     header_text?: string[];
     body_text?: string[][];  // Array de arrays (variáveis por linha)
+    /**
+     * Identificador devolvido pelo upload da Meta. OBRIGATÓRIO para aprovar
+     * cabeçalho de mídia — sem ele a Meta responde 400 (code 100,
+     * subcode 2388043). Medido em 2026-08-29.
+     */
+    header_handle?: string[];
   };
 
   // Buttons (Call-to-action ou Quick Reply)
@@ -73,12 +99,33 @@ export interface WhatsAppOfficialTemplateConfig {
   // Template ID returned by Meta after approval
   providerTemplateId?: string;  // Null até ser aprovado
 
-  // WhatsApp template structure
+  /**
+   * Categoria do template. Depois que o template é enviado para aprovação,
+   * quem manda nela é a META: ela pode reclassificar (ex.: Utilidade →
+   * Marketing) e avisa pelo webhook `template_category_update`. Desde
+   * 16/11/2026 o sistema grava aqui a categoria que a Meta diz — antes o aviso
+   * era descartado e a tela mostrava a categoria escolhida na criação.
+   */
   category: TemplateCategory;
+  /** Categoria anterior, quando a Meta reclassificou o template. */
+  previousCategory?: TemplateCategory;
+  /** Quando a Meta reclassificou (ausente quando o dado veio de consulta, sem data). */
+  categoryChangedAt?: Date | string;
+  /** Categoria que a Meta AVISOU que vai aplicar (aviso prévio de ~24 h). */
+  upcomingCategory?: TemplateCategory;
+  /** Quando a Meta disse que vai aplicar `upcomingCategory`. */
+  upcomingCategoryAt?: Date | string;
   language: string;             // 'pt_BR', 'en_US', etc.
 
   // Components (Meta format)
   components: WhatsAppTemplateComponent[];
+
+  /**
+   * Mídia do cabeçalho usada no ENVIO. Três lugares do backend já leem este
+   * campo há tempos; até 2026-08-29 nenhum caminho conseguia gravá-lo, porque
+   * o Zod o descartava em silêncio.
+   */
+  headerMedia?: TemplateHeaderMedia;
 
   // Approval metadata
   approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -125,10 +172,10 @@ export interface GatewayTemplateConfig {
  * Email Template Config (HTML + Plain Text)
  */
 export interface EmailTemplateConfig {
-  providerType: 'email_smtp' | 'email_sendgrid';
+  providerType: 'email_smtp' | 'email_sendgrid' | 'email_resend' | 'email_ses' | 'gmail_api';
 
   // Email structure
-  subject: string;          // Com {{1}}, {{2}}, etc.
+  subject?: string;         // Com {{1}}, {{2}}, etc. (opcional na criação)
   htmlBody: string;         // HTML completo com {{1}}, {{2}}, etc.
   plainTextBody?: string;   // Fallback text com {{1}}, {{2}}, etc.
 
@@ -213,6 +260,25 @@ export interface TemplateStatusUpdate {
 }
 
 /**
+ * Mudança de categoria de template avisada pela Meta (webhook
+ * `template_category_update`). Dois formatos:
+ *  - `completed`: a categoria JÁ mudou — `newCategory` é a nova,
+ *    `previousCategory` a de antes.
+ *  - `upcoming`: aviso prévio — `newCategory` é a ATUAL, `upcomingCategory` a
+ *    que a Meta vai aplicar em `upcomingAt` (~24 h).
+ */
+export interface TemplateCategoryUpdate {
+  providerTemplateId: string;
+  /** `message_template_name` — nos templates do sistema é o `_id` do template. */
+  templateId?: string;
+  kind: 'completed' | 'upcoming';
+  newCategory: TemplateCategory;
+  previousCategory?: TemplateCategory;
+  upcomingCategory?: TemplateCategory;
+  upcomingAt?: string;
+}
+
+/**
  * Main Template Document
  */
 export interface Template {
@@ -233,12 +299,37 @@ export interface Template {
   // Variables (numeric format: {{1}}, {{2}}, {{3}}...)
   variables: TemplateVariable[];
 
+  // Versioning
+  version?: string;          // Semver: "1.0.0" (email templates)
+
   // Metadata
   usageCount: number;        // Times this template was used
   lastUsedAt?: Date;
 
+  /**
+   * Motivo da recusa do provedor ao RECEBER o template para aprovação (antes
+   * de qualquer revisão) — o template fica em rascunho. Texto pronto para a
+   * tela. Ausente quando o envio para aprovação deu certo ou não se aplica.
+   *
+   * Existe desde 05/11/2026: a Meta recusou dois templates da Mastercell
+   * (conta banida, "proibida de criar templates") e a tela mostrava sucesso —
+   * o motivo ia só para o registro de erros do servidor.
+   */
+  submissionError?: string;
+  /** Quando a recusa de `submissionError` aconteceu. */
+  submissionErrorAt?: Date;
+
   // Audit
-  createdBy: ObjectId;       // userId
+  /**
+   * Quem criou o template. OPCIONAL desde 2026-08-30 — era declarado
+   * obrigatório e NENHUM caminho gravava (o mapper devolvia `''`).
+   */
+  createdBy?: ObjectId;
+  /**
+   * De que coleção é o id em `createdBy`. Ver `CreatorStamp` em `common.ts`.
+   * Ausente = registro anterior a 2026-08-30 (a informação não existia).
+   */
+  createdByType?: ActorType;
   createdAt: Date;
   updatedAt: Date;
   deletedAt?: Date;
@@ -253,7 +344,12 @@ export interface TemplateResponse extends Omit<Template, '_id' | 'appId' | 'comp
   companyId: string;
   providerId: string;
   channelId: string;
-  createdBy: string;
+  createdBy?: string;
+  /**
+   * De que coleção é o id em `createdBy`. Ver `CreatorStamp` em `common.ts`.
+   * Ausente = registro anterior a 2026-08-30 (a informação não existia).
+   */
+  createdByType?: ActorType;
 }
 
 /**
@@ -325,7 +421,7 @@ export interface TemplatePreviewResponse {
     components?: WhatsAppTemplateComponent[];
 
     // For Gateway
-    messageData?: any;
+    messageData?: Record<string, unknown>;
 
     // For Email
     subject?: string;
@@ -334,12 +430,81 @@ export interface TemplatePreviewResponse {
 
     // For Instagram/Facebook
     text?: string;
-    attachment?: any;
+    attachment?: Record<string, unknown>;
   };
 
   // Variables used and their values
   variablesUsed: Record<number, string | number | boolean>;
 }
+
+// ============================================================================
+// TEMPLATE VERSIONING
+// ============================================================================
+
+/**
+ * Template Version Change Types (semantic versioning)
+ */
+export type TemplateVersionChangeType = 'major' | 'minor' | 'patch' | 'initial';
+
+/**
+ * Template Version Document
+ * Immutable snapshot stored in `template-versions` collection
+ */
+export interface TemplateVersion {
+  _id?: ObjectId;
+  templateId: ObjectId | string;
+  version: string;                    // Semver: "1.0.0"
+  htmlBody: string;                   // Snapshot do HTML
+  subject: string;                    // Snapshot do assunto
+  changePercentage: number;           // 0-100
+  changeType: TemplateVersionChangeType;
+  appId: ObjectId | string;
+  companyId: ObjectId | string;
+  createdAt: Date | string;
+}
+
+/**
+ * Template Version API Response
+ */
+export interface TemplateVersionResponse {
+  id: string;
+  templateId: string;
+  version: string;
+  htmlBody: string;
+  subject: string;
+  changePercentage: number;
+  changeType: TemplateVersionChangeType;
+  appId: string;
+  companyId: string;
+  createdAt: string;
+}
+
+/**
+ * Template Version Query
+ */
+export interface TemplateVersionQuery {
+  page?: number;
+  limit?: number;
+}
+
+/**
+ * Generate HTML Request (AI-powered)
+ */
+export interface GenerateHtmlRequest {
+  instructions: string;
+  currentHtml: string;
+}
+
+/**
+ * Generate HTML Response
+ */
+export interface GenerateHtmlResponse {
+  html: string;
+}
+
+// ============================================================================
+// TEMPLATE APPROVAL
+// ============================================================================
 
 /**
  * Submit Template for Approval Request (WhatsApp only)
@@ -358,4 +523,16 @@ export interface TemplateApprovalStatusResponse {
   rejectionReason?: string;
   submittedAt?: Date;
   approvedAt?: Date;
+}
+
+/** Detalhe de template para preview cross-module (chat), sem exigir permissão `templates.read`. */
+export interface TemplateDropdownDetail {
+  id: string;
+  name: string;
+  description?: string;
+  channelId: string;
+  providerId: string;
+  status: TemplateStatus;
+  providerConfig: TemplateResponse['providerConfig'];
+  variables: TemplateVariable[];
 }

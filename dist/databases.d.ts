@@ -9,7 +9,7 @@
  * - Relationship: databases ↔ databases-documents via databaseId
  * - Multi-opportunity business model: Items can have multiple simultaneous business opportunities
  */
-import { PaginationQuery, ListResponse } from './common';
+import { ActorType, PaginationQuery, ListResponse } from './common';
 export declare enum BusinessOpportunityType {
     SALE = "sale",
     RENT = "rent",
@@ -140,6 +140,12 @@ export declare enum PropertyItemStatus {
     AVAILABLE = "available",
     UNAVAILABLE = "unavailable",
     UNDER_CONSTRUCTION = "under_construction",
+    /**
+     * Empreendimento em lançamento. Como `available` e `under_construction`, é um
+     * estado PÚBLICO — o imóvel aparece no site (ver
+     * `PROPERTY_PUBLIC_ITEM_STATUSES` no backend, ponto único de verdade).
+     */
+    LAUNCH = "launch",
     RESERVED = "reserved",
     ARCHIVED = "archived"
 }
@@ -160,14 +166,39 @@ export interface PropertyAddress {
 export interface DatabasePropertyData {
     /** Property title */
     title: string;
+    /**
+     * Endereço da ficha na URL pública do site.
+     *
+     * Gerado pelo backend na criação quando chega vazio
+     * (`documents-repository.ts:115`) e resolvido depois por um `findOne` SEM
+     * base e SEM ordenação (`documents-repository.ts:953`) — por isso a CÓPIA de
+     * um registro nasce sem slug: dois registros com o mesmo slug fazem o site
+     * servir um dos dois por sorteio.
+     *
+     * A tela nunca manda este campo. Ele existe no tipo porque o dado existe no
+     * banco e porque quem apaga um campo precisa que o tipo diga que ele existe.
+     */
+    slug?: string;
     /** Detailed description */
     description: string;
+    /**
+     * Descrição interna — visível apenas para a equipe no painel.
+     * Removida de TODAS as superfícies públicas (site público + agente de IA,
+     * incluindo RAG) via applyPropertyPublicRedaction no backend.
+     */
+    internalDescription?: string;
     /** Internal reference code */
     reference?: string;
     /** Type of property */
     propertyType: PropertyType;
     /** Full address */
     address: PropertyAddress;
+    /**
+     * Exibir o endereço preciso (rua/número/CEP/coordenadas/mapa) nas superfícies
+     * públicas (site + agente). Ausente/false = Privado (só bairro/cidade/estado).
+     * No sync é definido só na inserção; depois só o toggle manual altera.
+     */
+    showAddress?: boolean;
     /** Property features */
     features: {
         bedrooms?: number;
@@ -198,15 +229,26 @@ export interface DatabasePropertyData {
         videos?: string[];
         virtualTour?: string;
         floorPlan?: string[];
+        /**
+         * Ordem das fotos definida À MÃO no painel (a primeira é a capa do site).
+         *
+         * A sincronização com sistema externo sobrescreve o cadastro inteiro a cada
+         * rodada; sem esta marca, quem reordenou perderia o trabalho na próxima
+         * sincronização, em silêncio. Com ela ligada, o backend reaplica a ordem
+         * salva sobre as fotos que vierem do provedor (as novas entram no fim, as
+         * que o provedor apagou somem). Nunca é ligada por sincronização — só por
+         * quem arrasta ou usa os botões da grade de fotos.
+         */
+        photosManualOrder?: boolean;
     };
     /** External system ID (for integration sync) */
     externalId?: string;
     /** External system metadata */
-    externalMetadata?: Record<string, any>;
+    externalMetadata?: Record<string, unknown>;
     /** Tags for categorization */
     tags?: string[];
     /** Custom fields */
-    customFields?: Record<string, any>;
+    customFields?: Record<string, unknown>;
 }
 export declare enum VehicleType {
     CAR = "car",
@@ -248,6 +290,8 @@ export declare enum VehicleItemStatus {
 export interface DatabaseVehicleData {
     /** Vehicle brand */
     brand: string;
+    /** Endereço da ficha na URL pública. Gerado pelo backend — ver `DatabasePropertyData.slug`. */
+    slug?: string;
     /** Vehicle model */
     model: string;
     /** Manufacturing year */
@@ -288,11 +332,11 @@ export interface DatabaseVehicleData {
     /** External system ID */
     externalId?: string;
     /** External system metadata */
-    externalMetadata?: Record<string, any>;
+    externalMetadata?: Record<string, unknown>;
     /** Tags */
     tags?: string[];
     /** Custom fields */
-    customFields?: Record<string, any>;
+    customFields?: Record<string, unknown>;
 }
 export declare enum ProductCategory {
     ELECTRONICS = "electronics",
@@ -350,6 +394,8 @@ export interface ProductVariation {
 export interface DatabaseProductData {
     /** Product name */
     name: string;
+    /** Endereço da ficha na URL pública. Gerado pelo backend — ver `DatabasePropertyData.slug`. */
+    slug?: string;
     /** Detailed description */
     description: string;
     /** Base SKU (optional if product has variations) */
@@ -381,15 +427,26 @@ export interface DatabaseProductData {
     media?: {
         photos?: string[];
         videos?: string[];
+        /**
+         * Ordem das fotos definida À MÃO no painel (a primeira é a capa do site).
+         *
+         * A sincronização com sistema externo sobrescreve o cadastro inteiro a cada
+         * rodada; sem esta marca, quem reordenou perderia o trabalho na próxima
+         * sincronização, em silêncio. Com ela ligada, o backend reaplica a ordem
+         * salva sobre as fotos que vierem do provedor (as novas entram no fim, as
+         * que o provedor apagou somem). Nunca é ligada por sincronização — só por
+         * quem arrasta ou usa os botões da grade de fotos.
+         */
+        photosManualOrder?: boolean;
     };
     /** External system ID */
     externalId?: string;
     /** External system metadata */
-    externalMetadata?: Record<string, any>;
+    externalMetadata?: Record<string, unknown>;
     /** Tags */
     tags?: string[];
     /** Custom fields */
-    customFields?: Record<string, any>;
+    customFields?: Record<string, unknown>;
 }
 export declare enum ServiceType {
     CONSULTING = "consulting",
@@ -420,6 +477,8 @@ export declare enum ServiceItemStatus {
 export interface DatabaseServiceData {
     /** Service name */
     name: string;
+    /** Endereço da ficha na URL pública. Gerado pelo backend — ver `DatabasePropertyData.slug`. */
+    slug?: string;
     /** Detailed description */
     description: string;
     /** Type of service */
@@ -450,11 +509,11 @@ export interface DatabaseServiceData {
     /** External system ID */
     externalId?: string;
     /** External system metadata */
-    externalMetadata?: Record<string, any>;
+    externalMetadata?: Record<string, unknown>;
     /** Tags */
     tags?: string[];
     /** Custom fields */
-    customFields?: Record<string, any>;
+    customFields?: Record<string, unknown>;
 }
 export declare enum DocumentCategory {
     ARTICLE = "article",
@@ -473,9 +532,40 @@ export declare enum DocumentItemStatus {
     DRAFT = "draft",
     ARCHIVED = "archived"
 }
+/**
+ * Tipo da mídia principal de um documento (aula do Academy, post do blog).
+ * `video`/`audio` = arquivo tocado por <video>/<audio>; `frame` = URL de embed
+ * (YouTube, Vimeo, Loom...) montada em <iframe> pelo site. Tupla exportada para
+ * o Zod do backend derivar o enum (CLAUDE.md NUNCA #94: nunca lista manual).
+ */
+export declare const DOCUMENT_MEDIA_TYPES: readonly ["video", "audio", "frame"];
+export type DocumentMediaType = (typeof DOCUMENT_MEDIA_TYPES)[number];
+/** Uma fala da legenda do vídeo da aula. Tempos em segundos (`end` > `start`). */
+export interface LessonCaptionCue {
+    start: number;
+    end: number;
+    text: string;
+}
+/** Um capítulo do vídeo da aula. `start` em segundos. */
+export interface LessonChapter {
+    title: string;
+    start: number;
+}
 export interface DatabaseDocumentData {
     /** Document title */
     title: string;
+    /**
+     * Endereço do artigo na URL pública do site (blog). Gerado pelo backend a
+     * partir do título (`documents-repository.ts:58-64`) — ver
+     * `DatabasePropertyData.slug`.
+     */
+    slug?: string;
+    /** Código que liga as versões do mesmo conteúdo entre idiomas (pt/en/es), definido pelo editor. */
+    code?: string;
+    /** Campo do sistema, gravado pelo backend: true = o endereço acompanha o título. */
+    slugFollowsTitle?: boolean;
+    /** Campo do sistema, gravado pelo backend: endereços antigos, para redirecionar. */
+    previousSlugs?: string[];
     /** Full content (markdown supported) */
     content: string;
     /** Short summary/excerpt */
@@ -501,14 +591,30 @@ export interface DatabaseDocumentData {
         type: string;
         size: number;
     }>;
+    /** Tipo da mídia principal. Exige `mediaUrl`. */
+    mediaType?: DocumentMediaType;
+    /** URL https do arquivo (video/audio) ou do embed (frame). Exige `mediaType`. */
+    mediaUrl?: string;
+    /** Capa (URL https). Substitui a heurística "primeiro anexo de imagem" do blog. */
+    coverImage?: string;
+    /** Trilha/curso. Texto livre; agrupa as fileiras da home do Academy. */
+    series?: string;
+    /** Posição da aula dentro da trilha (1, 2, 3...). */
+    seriesOrder?: number;
+    /** Duração em segundos. O formulário preenche ao carregar o vídeo/áudio. */
+    duration?: number;
+    /** Legenda do vídeo da aula: falas com início e fim em segundos. Máx. 400. */
+    captions?: LessonCaptionCue[];
+    /** Capítulos do vídeo da aula (título + início em segundos). Máx. 30. */
+    chapters?: LessonChapter[];
     /** External system ID */
     externalId?: string;
     /** External system metadata */
-    externalMetadata?: Record<string, any>;
+    externalMetadata?: Record<string, unknown>;
     /** Tags */
     tags?: string[];
     /** Custom fields */
-    customFields?: Record<string, any>;
+    customFields?: Record<string, unknown>;
 }
 /**
  * Sync configuration for database integration
@@ -553,7 +659,7 @@ export interface Database {
     /** Tags */
     tags?: string[];
     /** Custom settings */
-    settings?: Record<string, any>;
+    settings?: Record<string, unknown>;
     /** Domains associated with this database */
     domains?: string[];
     createdAt: Date;
@@ -591,7 +697,28 @@ export interface DatabaseProviderSyncEntry {
     lastSyncAt: string;
     syncError?: string;
 }
-export interface DatabaseDocument<T = any> {
+/** Variante da ficha de imóvel em PDF. */
+export type PropertyPdfVariant = 'client' | 'internal';
+/**
+ * Slot de PDF exportado (ficha de imóvel) — cache por hash de conteúdo.
+ * `generatedAt` é string ISO (mesmo precedente de providerSync.lastSyncAt).
+ */
+export interface DatabaseDocumentPdfExportInfo {
+    /** URL S3. Variante client: pública; internal: objeto privado (download só via endpoint autenticado). */
+    url: string;
+    /** Key S3 para GetObject. */
+    key: string;
+    /** sha256 do payload canônico (imóvel + empresa + variante + versão do template). */
+    sourceHash: string;
+    /** ISO 8601. */
+    generatedAt: string;
+    sizeBytes?: number;
+}
+export interface DatabaseDocumentPdfExports {
+    client?: DatabaseDocumentPdfExportInfo;
+    internal?: DatabaseDocumentPdfExportInfo;
+}
+export interface DatabaseDocument<T = Record<string, unknown>> {
     _id: string;
     appId: string;
     companyId: string;
@@ -604,17 +731,29 @@ export interface DatabaseDocument<T = any> {
     /** Document metadata */
     metadata?: {
         createdBy?: string;
+        /**
+         * De que coleção é o id em `createdBy`. Ver `CreatorStamp` em `common.ts`.
+         * Ausente = documento anterior a 2026-08-30.
+         */
+        createdByType?: ActorType;
         updatedBy?: string;
         source?: 'manual' | 'integration' | 'import' | 'api';
         lastSyncedAt?: Date;
     };
     /** Provider sync tracking (para multi-provider support) */
     providerSync?: DatabaseProviderSyncEntry[];
+    /**
+     * PDFs exportados da ficha (só imóveis hoje). Vive no ENVELOPE de propósito:
+     * o sync de integração sobrescreve `data` inteiro a cada ciclo — qualquer
+     * cache dentro de `data` seria apagado. Escrito apenas pelo backend
+     * (não settável via API de create/update).
+     */
+    pdfExports?: DatabaseDocumentPdfExports;
     createdAt: Date;
     updatedAt: Date;
     deletedAt?: Date;
 }
-export interface DatabaseDocumentResponse<T = any> extends Omit<DatabaseDocument<T>, '_id' | 'appId' | 'companyId' | 'createdAt' | 'updatedAt' | 'deletedAt'> {
+export interface DatabaseDocumentResponse<T = Record<string, unknown>> extends Omit<DatabaseDocument<T>, '_id' | 'appId' | 'companyId' | 'createdAt' | 'updatedAt' | 'deletedAt'> {
     id: string;
     appId: string;
     companyId: string;
@@ -627,12 +766,12 @@ export interface CreateDatabaseRequest {
     type: DatabaseType;
     description?: string;
     tags?: string[];
-    settings?: Record<string, any>;
+    settings?: Record<string, unknown>;
     /** Optional integration setup */
     useIntegration?: boolean;
     providerId?: string;
-    integrationConfig?: Record<string, any>;
-    integrationCredentials?: Record<string, any>;
+    integrationConfig?: Record<string, unknown>;
+    integrationCredentials?: Record<string, unknown>;
     /** Sync configuration */
     syncConfig?: Omit<DatabaseSyncConfig, 'lastSyncAt' | 'nextSyncAt'>;
 }
@@ -641,11 +780,11 @@ export interface UpdateDatabaseRequest {
     description?: string;
     status?: DatabaseStatus;
     tags?: string[];
-    settings?: Record<string, any>;
+    settings?: Record<string, unknown>;
     syncConfig?: Partial<DatabaseSyncConfig>;
     domains?: string[];
 }
-export interface CreateDatabaseDocumentRequest<T = any> {
+export interface CreateDatabaseDocumentRequest<T = Record<string, unknown>> {
     databaseId: string;
     type: DatabaseType;
     data: T;
@@ -653,7 +792,7 @@ export interface CreateDatabaseDocumentRequest<T = any> {
         source?: 'manual' | 'integration' | 'import' | 'api';
     };
 }
-export interface UpdateDatabaseDocumentRequest<T = any> {
+export interface UpdateDatabaseDocumentRequest<T = Record<string, unknown>> {
     data?: Partial<T>;
     metadata?: {
         source?: 'manual' | 'integration' | 'import' | 'api';
@@ -689,11 +828,12 @@ export interface DatabaseDocumentQuery extends PaginationQuery {
         maxArea?: number;
         city?: string;
         neighborhood?: string;
+        _ids?: string[];
     };
 }
 export interface DatabaseListResponse extends ListResponse<DatabaseResponse> {
 }
-export interface DatabaseDocumentListResponse<T = any> extends ListResponse<DatabaseDocumentResponse<T>> {
+export interface DatabaseDocumentListResponse<T = Record<string, unknown>> extends ListResponse<DatabaseDocumentResponse<T>> {
 }
 /**
  * Database Sync Result
@@ -714,3 +854,121 @@ export interface DatabaseSyncResult {
         errorCount: number;
     };
 }
+/**
+ * Corpo das DUAS rotas de lote:
+ *   POST /api/databases/documents/copy  → permissão `databases:create`
+ *   POST /api/databases/documents/move  → permissão `databases:update`
+ *
+ * NÃO existe campo de operação: o modo é a ROTA. O middleware de permissão
+ * aceita uma ação por rota — com um campo `operation` no corpo, quem só tem
+ * `databases:create` conseguiria disfarçar um mover.
+ *
+ * "Duplicar aqui" é a rota de CÓPIA com `targetDatabaseId` = a base atual.
+ * `appId`/`companyId` NUNCA vêm daqui — saem de `res.locals`.
+ */
+export interface DatabaseDocumentTransferRequest {
+    /**
+     * De 1 a `DATABASE_DOCUMENT_TRANSFER_MAX_ITEMS` ids. Ids repetidos no mesmo
+     * pedido são reduzidos a um pelo backend, em silêncio.
+     */
+    documentIds: string[];
+    /**
+     * Base de destino. Tem que ser do MESMO tipo da base de origem, e quem
+     * confere é o backend — o filtro do dropdown é conveniência, não é a
+     * garantia.
+     */
+    targetDatabaseId: string;
+}
+/** Desfecho de UM item do lote. */
+export type DatabaseDocumentTransferItemStatus = 'copied' | 'moved' | 'rejected';
+/**
+ * Motivo da recusa como CÓDIGO, nunca frase livre — é o que deixa a tela
+ * escrever o texto em português sem interpretar mensagem do servidor.
+ */
+export type DatabaseDocumentTransferRejectionCode = 'not_found' | 'wrong_type' | 'inactive_target' | 'integration_target' | 'integration_linked' | 'same_database' | 'write_failed';
+/** Desfecho de UM item, na mesma ordem em que os ids foram lidos. */
+export interface DatabaseDocumentTransferItemResult {
+    /** Id pedido, sempre ecoado — é por ele que a tela casa o desfecho com a linha. */
+    documentId: string;
+    status: DatabaseDocumentTransferItemStatus;
+    /** Só em `copied`: o id do registro que nasceu. */
+    newDocumentId?: string;
+    /** Só em `rejected`. */
+    reasonCode?: DatabaseDocumentTransferRejectionCode;
+    /**
+     * Só em `copied`: nomes dos campos que a cópia nasceu SEM — `slug`,
+     * `externalId`, `externalMetadata` e, quando a base de destino tem
+     * integração, o código de identidade do tipo (`reference`, `sku` ou
+     * `licensePlate`). Sem integração no destino, o código de identidade é
+     * mantido. É informativo: serve para a tela avisar que a referência ficou
+     * em branco. QUAL campo some em cada tipo é regra do backend e não vem
+     * para o pacote.
+     */
+    clearedFields?: string[];
+    /**
+     * Só em `moved`: `true` quando o reapontamento do vetor falhou. O registro
+     * ESTÁ na base nova (o Mongo é a verdade), mas pode demorar a aparecer nas
+     * buscas do agente. Repetir a mesma ação conserta — reapontar é idempotente.
+     */
+    indexPending?: boolean;
+}
+/**
+ * Resultado do lote. A rota devolve 200 mesmo com falha parcial: resultado de
+ * lote não é erro. Molde do `ViewIngestResult` (`views.ts`) — e NÃO do
+ * `{ affected: N }` dos módulos de lote, que engole quem falhou.
+ *
+ * Invariantes: `results.length === summary.requested` e
+ * `summary.succeeded + summary.rejected === summary.requested`.
+ */
+export interface DatabaseDocumentTransferResult {
+    summary: {
+        /** Ids processados DEPOIS de tirar os repetidos. */
+        requested: number;
+        /** Itens com status `copied` ou `moved`. */
+        succeeded: number;
+        /** Itens com status `rejected`. */
+        rejected: number;
+    };
+    results: DatabaseDocumentTransferItemResult[];
+}
+/**
+ * Teto de itens por pedido: o backend recusa com 422 acima disso e a tela usa o
+ * mesmo número para não mandar mais do que a rota aceita. A seleção da tela
+ * alcança só a página visível (12 itens), então o teto sobra de propósito.
+ */
+export declare const DATABASE_DOCUMENT_TRANSFER_MAX_ITEMS = 50;
+/**
+ * Forma mínima aceita por `isDocumentIntegrationLinked`.
+ *
+ * `data` é `unknown` de propósito: no backend a repository devolve
+ * `DatabaseDocumentResponse<unknown>` quando ninguém passa o genérico
+ * (`documents-repository.ts` declara `findById<T = unknown>` /
+ * `findByIds<T = unknown>`), e o documento cru do Mongo também chega sem forma.
+ * No frontend o mesmo objeto chega como
+ * `DatabaseDocumentResponse<DatabasePropertyData>` e satisfaz este contrato sem
+ * nenhum cast.
+ */
+export interface DatabaseDocumentIntegrationLinkInput {
+    metadata?: {
+        source?: string | null;
+    } | null;
+    data?: unknown;
+}
+/**
+ * `true` quando o registro está preso a um sistema externo (ERP): carimbo de
+ * origem `integration` OU `data.externalId` preenchido.
+ *
+ * UMA regra, UM lugar: o backend recusa o MOVER com isso e o frontend
+ * desabilita o item do menu com o MESMO booleano. Duas cópias divergem e a tela
+ * passa a oferecer o que a API recusa.
+ *
+ * NÃO olha `providerSync`: o campo existe em `DatabaseDocument`, mas
+ * `src/modules/databases` do backend não tem NENHUMA escrita nele — é campo
+ * morto (o `providerSync` que o backend usa de verdade é o do calendário, campo
+ * de mesmo nome em outra coleção).
+ *
+ * COPIAR registro de ERP continua liberado: a cópia nasce com
+ * `metadata.source: 'manual'` e sem `externalId`, então esta função devolve
+ * `false` para ela.
+ */
+export declare function isDocumentIntegrationLinked(doc: DatabaseDocumentIntegrationLinkInput | null | undefined): boolean;

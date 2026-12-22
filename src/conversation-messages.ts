@@ -35,12 +35,17 @@ export interface AudioContent {
   duration?: number; // seconds
   size?: number; // bytes
   mimeType?: string;
+  // Dual-file de voz gravada na UI: `url` = derivada MP3 (toca em qualquer
+  // browser, incl. Safari/iOS < 18.4) e `originalUrl` = Ogg/Opus original,
+  // que é o que vai ao provider (voice note ptt exige ogg/opus).
+  originalUrl?: string;
 }
 
 export interface DocumentContent {
   type: 'document';
   url: string;
   filename: string;
+  caption?: string;
   size?: number; // bytes
   mimeType?: string;
 }
@@ -51,6 +56,40 @@ export interface LocationContent {
   longitude: number;
   address?: string;
   name?: string;
+}
+
+/**
+ * Enquete recebida do WhatsApp (criação). Guardar as `options` é o que torna
+ * possível traduzir um voto depois: o voto trafega como SHA-256 do texto da
+ * opção, então sem a enquete original o hash é irreversível.
+ */
+export interface PollContent {
+  type: 'poll';
+  /** Pergunta da enquete. */
+  name: string;
+  /** Opções, na ordem em que o autor criou. */
+  options: string[];
+  /** Quantas opções o votante pode marcar (1 = escolha única). */
+  selectableCount?: number;
+}
+
+/**
+ * Voto em enquete. O WhatsApp entrega apenas os HASHES das opções escolhidas
+ * (SHA-256 do texto); o backend resolve para o texto cruzando com a
+ * `PollContent` da enquete original — ver `resolvePollVoteOptions`.
+ */
+export interface PollVoteContent {
+  type: 'poll-vote';
+  /** providerMessageId da enquete votada. */
+  pollMessageId: string;
+  /** Pergunta da enquete (preenchida na resolução, para exibir sem novo fetch). */
+  pollTitle?: string;
+  /** Opções votadas em TEXTO. Vazio = hash não resolvido (enquete não encontrada). */
+  options: string[];
+  /** Hashes crus (hex) — auditoria e reprocessamento se a enquete chegar depois. */
+  optionHashes?: string[];
+  /** Voto vazio = o votante DESMARCOU a escolha anterior (protocolo do WhatsApp). */
+  isRetraction?: boolean;
 }
 
 export interface ContactContent {
@@ -77,8 +116,8 @@ export interface ReactionContent {
 
 export interface SystemContent {
   type: 'system';
-  action: 'conversation_started' | 'conversation_ended' | 'user_joined' | 'user_left' | 'assignment_changed' | 'status_changed';
-  details?: Record<string, any>;
+  action: 'conversation_started' | 'conversation_ended' | 'user_joined' | 'user_left' | 'assignment_changed' | 'status_changed' | 'call';
+  details?: Record<string, unknown>;
 }
 
 // Interactive Message Types (WhatsApp buttons, lists, templates)
@@ -134,6 +173,8 @@ export type MessageContent =
   | DocumentContent
   | LocationContent
   | ContactContent
+  | PollContent
+  | PollVoteContent
   | LinkContent
   | ReactionContent
   | SystemContent
@@ -155,6 +196,7 @@ export interface ConversationMessage {
   appId: string;
   companyId: string;
   conversationId: string;
+  channelId?: string; // denormalizado da conversation (D10 — dedup por canal)
 
   // Message content
   content: MessageContent[];
@@ -175,13 +217,14 @@ export interface ConversationMessage {
 
   // External provider integration
   providerMessageId?: string; // External message ID
-  providerData?: Record<string, any>; // Provider-specific metadata
+  providerData?: Record<string, unknown>; // Provider-specific metadata
 
   // Message relationships
   replyToMessageId?: string; // Message this replies to
   reply?: Partial<ConversationMessage>; // ✅ NOVO: Populated reply message via aggregation (partial to avoid circular reference)
-  forwardedFromMessageId?: string; // Original message if forwarded
+  forwardedFromMessageId?: string; // Original message if forwarded (só preenchido quando a plataforma encaminhou)
   forwarded?: Partial<ConversationMessage>; // ✅ NOVO: Populated forwarded message via aggregation (partial to avoid circular reference)
+  isForwarded?: boolean; // true se mensagem foi recebida com flag isForwarded do WhatsApp (inbound) ou encaminhada pela plataforma (outbound)
   threadId?: string; // For threaded conversations
 
   // Status and delivery
@@ -189,6 +232,8 @@ export interface ConversationMessage {
   deliveredAt?: string;
   readAt?: string;
   failedReason?: string;
+  /** Código numérico do erro do provider (ex.: 131047 da Meta). Permite classificar a falha sem parsear string. */
+  failedCode?: number;
 
   // Message actions
   isEdited: boolean;
@@ -211,7 +256,7 @@ export interface ConversationMessage {
   toolCall?: {
     id: string;              // Tool call ID for OpenAI context
     name: string;            // Tool name (e.g., 'send_text_message')
-    arguments: Record<string, any>;  // Tool arguments
+    arguments: Record<string, unknown>;  // Tool arguments
   };
 
   toolResult?: {
@@ -225,7 +270,7 @@ export interface ConversationMessage {
   toolCalls?: Array<{
     id: string;
     name: string;
-    arguments: Record<string, any>;
+    arguments: Record<string, unknown>;
   }>;
 
   // @deprecated Legacy format (use toolCall/toolResult instead)
@@ -233,7 +278,7 @@ export interface ConversationMessage {
   toolResults?: Array<{
     tool_call_id: string;
     tool_name: string;
-    output: any;
+    output: unknown;
   }>;
 
   // Internal notes (agent-only)
@@ -254,8 +299,10 @@ export interface ConversationMessage {
 
 export interface MessageReaction {
   emoji: string;
-  userId: string;
+  userId?: string;       // Reactions de usuários da plataforma (UI)
   userName?: string;
+  remoteJid?: string;    // Reactions de contatos WhatsApp (webhook)
+  contactName?: string;  // Nome do contato (se disponível)
   createdAt: string;
 }
 
@@ -269,19 +316,25 @@ export interface CreateConversationMessageRequest {
   senderName?: string;
   senderType: 'contact' | 'user' | 'system' | 'ai' | 'automation' | 'automation-follow';
   providerMessageId?: string;
-  providerData?: Record<string, any>;
+  providerData?: Record<string, unknown>;
   replyToMessageId?: string;
   forwardedFromMessageId?: string;
+  isForwarded?: boolean; // true se a mensagem é um forward (inbound via WhatsApp ou outbound via UI)
   threadId?: string;
   internalNote?: string;
   isInternal?: boolean;
   sentAt?: string;
+  /**
+   * Só uso INTERNO (nunca chega por HTTP — o Zod de create não expõe):
+   * `pending` = gravada para sair pela fila de saída; ausente = `sent`.
+   */
+  status?: 'sent' | 'pending';
 
   // ✅ NEW: Unified tool call/result (recommended)
   toolCall?: {
     id: string;
     name: string;
-    arguments: Record<string, any>;
+    arguments: Record<string, unknown>;
   };
   toolResult?: {
     tool_call_id: string;
@@ -293,12 +346,12 @@ export interface CreateConversationMessageRequest {
   toolCalls?: Array<{
     id: string;
     name: string;
-    arguments: Record<string, any>;
+    arguments: Record<string, unknown>;
   }>;
   toolResults?: Array<{
     tool_call_id: string;
     tool_name: string;
-    output: any;
+    output: unknown;
   }>;
 
   // ✅ DeepSeek R1 reasoning content (required for multi-turn tool calls)
@@ -309,9 +362,13 @@ export interface UpdateConversationMessageRequest {
   content?: MessageContent[];
   plainText?: string;
   status?: 'sent' | 'delivered' | 'read' | 'failed' | 'pending';
+  /** Carimbado no DESPACHO para mensagem que saiu pela fila (nasceu `pending`). */
+  sentAt?: string;
   deliveredAt?: string;
   readAt?: string;
   failedReason?: string;
+  /** Código numérico do erro do provider (ex.: 131047 da Meta). Permite classificar a falha sem parsear string. */
+  failedCode?: number;
   internalNote?: string;
 }
 
@@ -325,7 +382,7 @@ export interface ConversationMessageQuery extends PaginationQuery {
     senderType?: 'contact' | 'user' | 'system' | 'ai' | 'automation' | 'automation-follow';
     senderId?: string;
     status?: 'sent' | 'delivered' | 'read' | 'failed' | 'pending';
-    contentType?: 'text' | 'image' | 'video' | 'audio' | 'document' | 'location' | 'contact' | 'link' | 'reaction' | 'system' | 'buttons' | 'list' | 'template';
+    contentType?: 'text' | 'image' | 'video' | 'audio' | 'document' | 'location' | 'contact' | 'poll' | 'poll-vote' | 'link' | 'reaction' | 'system' | 'buttons' | 'list' | 'template';
     isInternal?: boolean;
     isEdited?: boolean;
     isDeleted?: boolean;
@@ -361,11 +418,33 @@ export interface EditMessageRequest {
   plainText?: string;
 }
 
+export interface SendTemplateRequest {
+  conversationId: string;
+  templateId: string;
+  variables: Record<string, string>;
+}
+
 export interface ForwardMessageRequest {
   originalMessageId: string;
-  contactIds: string[]; // Backend busca/cria conversas para cada contato no mesmo canal da mensagem original
+  contactIds: string[]; // Backend busca/cria conversas para cada contato no mesmo canal da mensagem original (máx 5)
   additionalContent?: MessageContent[];
   internalNote?: string;
+}
+
+/**
+ * Resposta detalhada do forward: separa sucessos e falhas por contato,
+ * para o frontend poder mostrar ao usuário exatamente o que funcionou.
+ */
+export interface ForwardMessageResponse {
+  successful: Array<{
+    contactId: string;
+    conversationId: string;
+    messageId: string;
+  }>;
+  failed: Array<{
+    contactId: string;
+    reason: string;
+  }>;
 }
 
 export interface AddReactionRequest {
@@ -385,6 +464,9 @@ export interface MarkAsReadRequest {
 export interface DeleteMessageRequest {
   messageId: string;
   reason?: string;
+  // true: revoke no WhatsApp (apagar para todos) — só outbound com providerMessageId
+  // false/undefined: soft-delete apenas local (apagar para mim)
+  deleteForEveryone?: boolean;
 }
 
 // Message search
@@ -407,6 +489,47 @@ export interface MessageSearchResponse {
   messages: ConversationMessageResponse[];
   total: number;
   highlights: Record<string, string[]>; // messageId -> highlighted snippets
+}
+
+// ============================================================================
+// "Fio" da conversa (plano 2026-11-24, Parte 3): a conversa aberta + os
+// atendimentos anteriores do mesmo contato no mesmo canal que o usuário
+// enxerga. Rotas: GET /conversations/:id/thread/search e /thread/messages.
+// ============================================================================
+
+/** Um resultado da lupa: leve, sem a mensagem inteira. */
+export interface ConversationThreadSearchHit {
+  messageId: string;
+  conversationId: string;
+  /** `true` quando a mensagem é do atendimento aberto (não do histórico). */
+  isCurrentConversation: boolean;
+  sentAt: string;
+  direction: 'inbound' | 'outbound';
+  senderName?: string;
+  /** Trecho em volta do termo (~120 caracteres), com "…" quando corta. */
+  snippet: string;
+}
+
+export interface ConversationThreadSearchResponse {
+  items: ConversationThreadSearchHit[];
+  /** Contado até `totalCap`; acima disso `totalCapped: true`. */
+  total: number;
+  totalCapped: boolean;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+/** `around` = a mensagem + vizinhas dos dois lados; `older`/`newer` = estritamente antes/depois dela. */
+export type ConversationThreadDirection = 'around' | 'older' | 'newer';
+
+/** Janela de mensagens do fio (modo "em volta da mensagem"). Itens newest first. */
+export interface ConversationThreadMessagesResponse {
+  items: ConversationMessageResponse[];
+  /** Há mensagem mais antiga que a última da lista. */
+  hasOlder: boolean;
+  /** Há mensagem mais nova que a primeira da lista. */
+  hasNewer: boolean;
 }
 
 // Bulk operations

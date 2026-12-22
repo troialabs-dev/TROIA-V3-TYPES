@@ -1,31 +1,164 @@
 import { ObjectId } from 'mongodb';
+import type { ActorType } from './common';
+import type { DatabaseType } from './databases';
+import type { FormField } from './forms';
+import { FormFieldType } from './forms';
 /**
- * Node Types - All supported node types for workflows
+ * Node Types - All supported node types for workflows.
+ *
+ * SINGLE SOURCE OF TRUTH: add new node types here only.
+ * The WorkflowNodeType union is derived from this array so that
+ * runtime validators (Zod enums) can import WORKFLOW_NODE_TYPES
+ * directly and stay in sync automatically.
  */
-export type WorkflowNodeType = 'trigger_webhook' | 'trigger_schedule' | 'trigger_event' | 'trigger_manual' | 'trigger_date_field' | 'trigger_inactivity' | 'action_send_message' | 'action_send_email' | 'action_http_request' | 'action_query_database' | 'action_create_lead' | 'action_update_contact' | 'action_assign' | 'action_set_variable' | 'action_create_conversation' | 'control_if' | 'control_switch' | 'control_delay' | 'control_loop' | 'ai_agent' | 'ai_processor';
+export declare const WORKFLOW_NODE_TYPES: readonly ["trigger_webhook", "trigger_schedule", "trigger_event", "trigger_manual", "trigger_date_field", "trigger_inactivity", "trigger_instagram_comment", "trigger_instagram_mention", "action_send_message", "action_send_email", "action_send_template", "action_send_media", "action_http_request", "action_query_database", "action_create_lead", "action_update_lead", "action_update_contact", "action_add_tag", "action_remove_tag", "action_assign", "action_set_variable", "action_create_conversation", "action_transfer_conversation", "action_satisfaction_survey", "action_ask_question", "action_ask_form", "action_next_number", "action_save_form_response", "action_create_ticket", "action_internal_notification", "action_find_leads", "action_create_database_document", "action_mirror_media", "action_voice_clone", "action_voice_tts", "action_voice_clone_delete", "action_create_checklist", "action_find_unit", "action_find_user", "action_find_contact", "action_url_to_pdf", "action_nfe_pdf", "control_if", "control_switch", "control_wait_for", "control_loop", "control_split", "control_retry_scope", "ai_agent", "ai_agent_inline", "skill_input", "skill_output"];
+/** Derived from WORKFLOW_NODE_TYPES — do not edit manually. */
+export type WorkflowNodeType = (typeof WORKFLOW_NODE_TYPES)[number];
 /**
- * Workflow Status
+ * Nós que têm a aba Filtros em `data.filters` (spec 2026-09-14 §5.3): os que "fazem algo".
+ * Gatilhos guardam os seus em `config.filters` (aplicados no DISPARO); Se/Selecionar/leque/
+ * Repetir/Tentar de novo e skill_output já são a condição ou o fim, não filtram.
  */
-export type WorkflowStatus = 'active' | 'inactive' | 'draft' | 'archived';
+export declare const WORKFLOW_FILTERABLE_NODE_TYPES: readonly WorkflowNodeType[];
+export declare function nodeTypeAcceptsFilters(type: string): boolean;
 /**
- * Execution Status
+ * Saídas "Sucesso" e "Falha" (2026-09-23, nó Transferir conversa): nó de ação
+ * que pode NÃO conseguir fazer o que promete ganha duas saídas, e o desenho
+ * decide o que acontece em cada caso. Fonte ÚNICA para a tela (alças do nó),
+ * o validador e o compilador.
+ *
+ * O nó devolve `{ success: boolean }`: `true` segue pela saída `success`,
+ * `false` pela `failure`. Sem ligação na saída Falha o nó LANÇA quando não
+ * consegue — a execução falha com o motivo, em vez de terminar calada.
  */
-export type WorkflowExecutionStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+export declare const WORKFLOW_SUCCESS_HANDLE = "success";
+export declare const WORKFLOW_FAILURE_HANDLE = "failure";
+export declare const WORKFLOW_SUCCESS_FAILURE_NODE_TYPES: readonly WorkflowNodeType[];
+export declare function nodeTypeHasSuccessFailureOutputs(type: string): boolean;
 /**
- * Node Execution Status
+ * Workflow Statuses — runtime constant + derived type.
  */
-export type NodeExecutionStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
+export declare const WORKFLOW_STATUSES: readonly ["active", "inactive", "draft", "archived"];
+export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number];
+/**
+ * Pausa automática (2026-08-22): um workflow ativo vira `inactive` sozinho
+ * quando as últimas N execuções terminadas (sem as de teste) falharam, ou
+ * quando um canal que ele usa é excluído. `autoPause` guarda o motivo; é
+ * limpo ao reativar.
+ */
+export declare const WORKFLOW_AUTO_PAUSE_CONSECUTIVE_FAILURES = 10;
+/**
+ * Aviso de falha frequente (2026-09-15). A pausa automática ignora falha
+ * PARCIAL (galho paralelo quebrado com o irmão entregando) — e foi assim que o
+ * workflow "AUTOMAÇÃO PÓS VENDA" falhou 3.790 vezes em 13 dias sem ninguém
+ * saber. O aviso tem contagem PRÓPRIA: entre as últimas `WINDOW` execuções
+ * finalizadas (fora teste, cancelada e falha por estado do cliente — falha
+ * parcial CONTA), `THRESHOLD` ou mais falharam → avisa quem pode editar
+ * workflows, no máximo 1 vez a cada `INTERVAL_HOURS` por workflow. Só avisa;
+ * pausar pararia também o galho que funciona.
+ */
+export declare const WORKFLOW_FREQUENT_FAILURES_WINDOW = 20;
+export declare const WORKFLOW_FREQUENT_FAILURES_THRESHOLD = 5;
+export declare const WORKFLOW_FREQUENT_FAILURES_ALERT_INTERVAL_HOURS = 24;
+export declare const WORKFLOW_AUTO_PAUSE_REASONS: readonly ["consecutive_failures", "channel_deleted"];
+export type WorkflowAutoPauseReason = (typeof WORKFLOW_AUTO_PAUSE_REASONS)[number];
+export interface WorkflowAutoPauseDetails {
+    /** `consecutive_failures`: quantas falhas seguidas (= a constante no momento). */
+    consecutiveFailures?: number;
+    /** `consecutive_failures`: `error` da execução que fechou a sequência. */
+    lastError?: string;
+    /** `channel_deleted`: canal excluído. */
+    channelId?: string;
+    channelName?: string;
+}
+export interface WorkflowAutoPauseInfo {
+    reason: WorkflowAutoPauseReason;
+    at: Date;
+    details: WorkflowAutoPauseDetails;
+}
+/** Forma na API (`at` em ISO). */
+export interface WorkflowAutoPauseResponse {
+    reason: WorkflowAutoPauseReason;
+    at: string;
+    details: WorkflowAutoPauseDetails;
+}
+/**
+ * Execution Statuses — runtime constant + derived type.
+ */
+export declare const WORKFLOW_EXECUTION_STATUSES: readonly ["pending", "running", "completed", "failed", "cancelled", "suspended"];
+export type WorkflowExecutionStatus = (typeof WORKFLOW_EXECUTION_STATUSES)[number];
+/**
+ * Status em que a execução ainda está VIVA e pode mudar. Tudo fora daqui
+ * (`completed`, `failed`, `cancelled`) é final e NUNCA é sobrescrito — é o que
+ * impede o fim normal de um run (ou uma retomada atrasada) de transformar um
+ * "cancelado" em "concluído" (spec 2026-09-14, invariante I2).
+ */
+export declare const WORKFLOW_EXECUTION_OPEN_STATUSES: readonly ["pending", "running", "suspended"];
+/**
+ * Node Run Entry Status
+ */
+export type NodeRunEntryStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped' | 'suspended';
+/**
+ * Catálogo canônico de operadores de condição/filtro do motor de workflows.
+ * FONTE ÚNICA — o ConditionEvaluator do backend, o buildMongoFilterConditions
+ * (dispatchers + preview) e o FILTER_OPERATORS da UI derivam deste catálogo.
+ *
+ * 'greater_or_equal' e 'less_or_equal' são ALIASES aceitos em runtime
+ * (normalizados para 'greater_than_or_equal'/'less_than_or_equal') porque
+ * configs históricos criados pela UI usam essa grafia.
+ */
+export declare const WORKFLOW_CONDITION_OPERATORS: readonly ["equals", "not_equals", "contains", "not_contains", "starts_with", "ends_with", "greater_than", "less_than", "greater_than_or_equal", "less_than_or_equal", "greater_or_equal", "less_or_equal", "is_empty", "is_not_empty", "is_null", "is_not_null", "in", "not_in", "matches_regex"];
+export type WorkflowConditionOperator = typeof WORKFLOW_CONDITION_OPERATORS[number];
 /**
  * Filter Condition - Standard format for workflow filters
  * Used by triggers and conditions to filter entities
  */
 export interface FilterCondition {
-    /** Field path to evaluate (e.g., "status", "lead.step", "{{contact.tags}}") */
+    /** Field path to evaluate (e.g., "status", "lead.stepId", "{{contact.tags}}") */
     field: string;
-    /** Comparison operator */
-    operator: 'equals' | 'not_equals' | 'contains' | 'not_contains' | 'greater_than' | 'less_than' | 'in' | 'not_in' | 'is_empty' | 'is_not_empty';
+    /** Comparison operator (catálogo canônico WORKFLOW_CONDITION_OPERATORS) */
+    operator: WorkflowConditionOperator;
     /** Value to compare against */
     value: string | number | boolean | null | string[] | number[];
+}
+/**
+ * Bloco `system` do contexto de execução — injetado pelo `WorkflowRunner` em
+ * TODA execução, independente do gatilho, e RECALCULADO quando o fluxo acorda
+ * de uma espera (senão um workflow suspenso por 12h decidiria com a hora
+ * antiga).
+ *
+ * Serve para condições de tempo sem node dedicado: o `control_if` já resolve
+ * qualquer caminho do contexto, então "fora do horário comercial" é
+ * `{{system.isBusinessHours}}` igual a `false`.
+ *
+ * A janela vem de `company.businessCalendar` — o MESMO calendário do motor de
+ * SLA, com feriados nacionais/próprios e os intervalos do dia (o padrão
+ * semeado é 08:00–12:00 e 13:00–18:00, então o almoço conta como FORA).
+ * Empresa sem calendário configurado, ou com ele desligado, responde
+ * `isBusinessHours: true` — fail-open, para não mudar o comportamento de quem
+ * nunca configurou nada.
+ */
+export interface WorkflowSystemContext {
+    /** Estamos dentro de um intervalo de atendimento agora? */
+    isBusinessHours: boolean;
+    /** Hoje é feriado no calendário da empresa? */
+    isHoliday: boolean;
+    /** Nome do feriado, quando `isHoliday`. */
+    holidayName?: string;
+    /** Dia da semana no fuso da empresa (0=Domingo … 6=Sábado). */
+    weekday: number;
+    /** Hora local no fuso da empresa, 'HH:mm'. */
+    time: string;
+    /** Data local no fuso da empresa, 'YYYY-MM-DD'. */
+    date: string;
+    /** Fuso usado no cálculo (IANA). */
+    timezone: string;
+    /**
+     * O instante em Unix, em SEGUNDOS inteiros (não milissegundos). Não depende
+     * do fuso. É o formato que APIs externas pedem para "quando aconteceu" — ex.:
+     * `event_time` da API de Conversões da Meta.
+     */
+    unixTimestamp: number;
 }
 /**
  * Webhook Trigger Configuration
@@ -33,8 +166,33 @@ export interface FilterCondition {
 export interface WebhookTriggerConfig {
     webhookId?: string;
     secret?: string;
-    validatePayload?: boolean;
+    /**
+     * "Executar uma única vez por identifier" (2026-09-15, desligado por padrão).
+     * Ligado: o corpo do POST precisa trazer `identifier` (texto/número, até
+     * `WORKFLOW_EXECUTION_IDENTIFIER_MAX_LENGTH`) e, se já existe execução deste
+     * workflow com o mesmo identifier, a plataforma devolve a execução anterior
+     * (`duplicate: true`) em vez de rodar de novo. Nasceu do incidente de leads
+     * triplicados (reenvio de venda pelo coletor de ERP).
+     */
+    singleExecutionPerIdentifier?: boolean;
+    /**
+     * Onde está o identifier dentro do corpo do POST (2026-11-16). Caminho com
+     * pontos, índice numérico para lista: `evento.0.cnpj`. Ausente ou vazio =
+     * `identifier` (comportamento original). Serve para sistema de terceiro que
+     * não deixa escolher o nome do campo (ex.: Casa dos Dados manda o CNPJ em
+     * `evento[0].cnpj`). Só vale com `singleExecutionPerIdentifier` ligado.
+     */
+    identifierPath?: string;
+    /**
+     * Código HTTP da resposta de sucesso (2026-11-16). Ausente = 202 (original).
+     * 200 para sistema de terceiro que trata qualquer outro código como falha e
+     * reenvia (ex.: Casa dos Dados reenvia 2 vezes e desliga o webhook depois de
+     * 10 falhas seguidas).
+     */
+    successStatus?: 200 | 202;
 }
+/** Tamanho máximo do `identifier` aceito pelo gatilho de webhook. */
+export declare const WORKFLOW_EXECUTION_IDENTIFIER_MAX_LENGTH = 200;
 /**
  * Schedule Trigger Configuration (Cron)
  */
@@ -47,6 +205,12 @@ export interface ScheduleTriggerConfig {
  */
 export interface EventTriggerConfig {
     eventType: WorkflowEventType;
+    /**
+     * Para eventos *.updated: dispara apenas se algum destes campos estiver
+     * na lista de campos alterados publicada pelo evento (`changes`).
+     * Vazio/ausente = dispara em qualquer alteração.
+     */
+    watchFields?: string[];
     filters?: FilterCondition[];
 }
 /**
@@ -63,7 +227,7 @@ export interface DateFieldsMap {
     contact: 'createdAt' | 'updatedAt' | 'lastInteractionAt' | 'birthDate' | 'lastContactedAt';
     lead: 'createdAt' | 'updatedAt' | 'assignedAt' | 'wonDate' | 'lostDate' | 'lastInteractionAt' | 'lastFollowUpAt' | 'lastStepAt' | 'expectedCloseDate' | 'lastActivityAt';
     ticket: 'createdAt' | 'updatedAt' | 'assignedAt' | 'dueDate' | 'firstResponseAt' | 'lastResponseAt' | 'resolvedAt' | 'closedAt' | 'slaBreachTime';
-    conversation: 'createdAt' | 'updatedAt' | 'startedAt' | 'closedAt' | 'lastMessageAt' | 'lastMessageFromCustomer' | 'lastMessageFromAgent' | 'assignedAt';
+    conversation: 'createdAt' | 'updatedAt' | 'startedAt' | 'closedAt' | 'lastMessageAt' | 'lastMessageFromCustomer' | 'assignedAt' | 'slaBreachTime';
     event: 'startTime' | 'endTime' | 'createdAt' | 'updatedAt';
 }
 /**
@@ -100,7 +264,8 @@ export interface DateFieldTriggerConfig<T extends DateFieldEntityType> {
     offsetValue: number;
     /** Unit for the offset */
     offsetUnit: 'minutes' | 'hours' | 'days';
-    offsetDirection: 'before' | 'after';
+    /** 'exact' = disparar exatamente na data (offset é ignorado/zerado pelo motor) */
+    offsetDirection: 'before' | 'after' | 'exact';
     filters?: FilterCondition[];
 }
 /**
@@ -115,34 +280,113 @@ export interface InactivityTriggerConfig {
     entityType: 'conversation' | 'contact' | 'lead' | 'ticket';
     inactivityPeriod: number;
     periodUnit?: 'seconds' | 'minutes' | 'hours' | 'days';
-    inactivityField: string;
+    inactivityField?: string;
     filters?: FilterCondition[];
     maxTriggersPerEntity?: number;
     resetOnActivity?: boolean;
 }
 /**
+ * Instagram Comment Trigger Configuration
+ *
+ * - keyword: case-insensitive "contains" match against the comment text.
+ *   Empty/absent = any comment triggers.
+ * - postId: Instagram media ID (Graph API media id, e.g. "17887498072083520").
+ *   Equality match. Empty/absent = all posts/reels of the connected account.
+ */
+export interface InstagramCommentTriggerConfig {
+    keyword?: string;
+    postId?: string;
+}
+/**
+ * Instagram Mention Trigger Configuration
+ *
+ * Fires when the connected professional account is @-mentioned on Instagram —
+ * either in a media caption (Meta webhook field 'mentions' with `value.media_id`)
+ * or in a comment (`value.comment_id` + `value.media_id`).
+ *
+ * - keyword: case-insensitive "contains" match against the mention text (the
+ *   caption/comment where the account was tagged). Empty/absent = any mention
+ *   triggers. When the text cannot be resolved from the webhook (minimal
+ *   payload without Advanced Access), an empty keyword still fires; a non-empty
+ *   keyword will not match an unresolved (empty) text.
+ */
+export interface InstagramMentionTriggerConfig {
+    keyword?: string;
+}
+/**
+ * Business hours gate para nodes de SAÍDA de workflows (2026-08).
+ *
+ * Quando `enabled: true` e o run atinge o node FORA da janela, o run SUSPENDE
+ * (snapshot + BullMQ delayed job) e retoma no próximo instante válido — só
+ * então o envio acontece. Payload de suspensão: `{ reason: 'business_hours',
+ * resumeAt }` (ver BusinessHoursSuspendPayload no backend).
+ *
+ * Shape deliberadamente compatível com a futura entidade `business-calendars`
+ * (DOCS/superpowers/specs/2026-07-27-sla-helpdesk-pesquisa.md §6.2): weekday
+ * domingo-zero como ShiftSchedule.weekdays, janela única por dia — o calendário
+ * futuro generaliza para múltiplos slots/dia. SEM feriados no MVP.
+ */
+export interface WorkflowBusinessHoursConfig {
+    /** Ativo somente quando `=== true`. `false` preserva a janela configurada sem aplicá-la. */
+    enabled: boolean;
+    /** Dias ativos, 0=Dom..6=Sáb. Vazio é inválido (rejeitado no save). */
+    weekdays: number[];
+    /** "HH:mm" — início da janela (inclusive). */
+    startTime: string;
+    /** "HH:mm" — fim da janela (exclusive). Deve ser > startTime (sem janela overnight no MVP). */
+    endTime: string;
+    /** IANA tz. Ausente = timezone da company (fallback America/Sao_Paulo). */
+    timezone?: string;
+}
+/**
+ * Node types de saída que suportam `businessHours` (UI + validação backend).
+ * `action_send_media` e `action_internal_notification` não têm interface de
+ * config canônica neste pacote (fallback `Record<string, unknown>`) mas também
+ * aceitam o campo — as interfaces locais vivem nos respectivos step factories.
+ */
+export declare const BUSINESS_HOURS_NODE_TYPES: readonly ["action_send_message", "action_send_template", "action_send_media", "action_send_email", "action_internal_notification", "ai_agent", "ai_agent_inline"];
+export type BusinessHoursNodeType = (typeof BUSINESS_HOURS_NODE_TYPES)[number];
+/**
  * Send Message Action Configuration
  */
 export interface SendMessageActionConfig {
-    conversationId?: string;
-    contactId?: string;
-    contactIds?: string[];
+    targetType?: 'current' | 'new_conversation';
     channelId?: string;
-    message: string;
-    messageType?: 'text' | 'template';
-    templateId?: string;
-    templateVariables?: Record<string, string>;
-    targetType?: 'existing' | 'new_conversation';
+    /**
+     * Origem do destinatário quando `targetType='new_conversation'`:
+     *  - `context`: usa o contato do contexto do workflow (`inputData.contact.id`)
+     *  - `specific`: usa `contactId` fixo configurado
+     *  - `trigger_author`: responde o autor do evento (comentário/menção no
+     *    Instagram) resolvendo o IGSID de `triggerData.from.id`. O contato é
+     *    criado sob demanda quando o comentarista/mentionador ainda não existe
+     *    na base. Nesse modo, o canal cai para `triggerData.channelId` quando
+     *    `channelId` não é configurado.
+     *  - `variable`: contactId vem de `{{variável}}` do fluxo (ex.: saída de um node de busca)
+     */
+    contactSource?: 'context' | 'specific' | 'trigger_author' | 'variable';
+    contactId?: string;
+    messageType?: 'text' | 'image' | 'audio' | 'video' | 'document';
+    message?: string;
+    mediaUrl?: string;
+    caption?: string;
+    filename?: string;
+    conversationId?: string;
+    /** Janela de horário comercial — fora dela o run suspende até o próximo horário válido. */
+    businessHours?: WorkflowBusinessHoursConfig;
 }
 /**
  * Send Email Action Configuration
+ *
+ * Note: `templateId`/`templateVariables` were removed (2026-07-06) — they were
+ * never reachable from the UI and `SendEmailStepFactory` ignored `templateId`.
+ * Emails are sent as free-form body via SystemEmailService.
  */
 export interface SendEmailActionConfig {
     to: string;
     subject: string;
     body: string;
-    templateId?: string;
-    templateVariables?: Record<string, string>;
+    /** Janela de horário comercial — fora dela o run suspende até o próximo horário válido. */
+    businessHours?: WorkflowBusinessHoursConfig;
 }
 /**
  * HTTP Request Action Configuration
@@ -154,35 +398,351 @@ export interface HttpRequestActionConfig {
     body?: string | Record<string, unknown>;
     timeout?: number;
     retryAttempts?: number;
+    /**
+     * Aguardar callback externo (2026-07): após disparar a requisição, o run
+     * SUSPENDE e só retoma quando o provedor externo fizer POST no endpoint
+     * público `/api/workflows/callbacks/:correlationId` (URL-capacidade — o
+     * template `{{$.__callback.url}}` fica disponível para o body/headers) ou
+     * quando `callbackTimeoutMs` expirar. Output do node vira
+     * `{ outcome: 'success'|'error'|'timeout', body: <corpo do callback> }`.
+     */
+    awaitCallback?: boolean;
+    /** Timeout da espera do callback em ms (default 20min). */
+    callbackTimeoutMs?: number;
+    /**
+     * Predicado que precisa casar no corpo do callback para RETOMAR com sucesso
+     * (ex.: Suno music `{path:'data.callbackType', equals:'complete'}`).
+     * Ausente = qualquer callback retoma. Callbacks que não casam nem com
+     * resumeWhen nem com failWhen são ignorados com 200 (estágios intermediários).
+     */
+    resumeWhen?: WorkflowCallbackPredicate;
+    /**
+     * Predicado de FALHA no corpo do callback (a Suno sinaliza erro no corpo,
+     * não no HTTP — ex.: `{path:'data.status', equals:'fail'}`). Casou → retoma
+     * pela saída de erro (`outcome:'error'`).
+     */
+    failWhen?: WorkflowCallbackPredicate;
+}
+/** Predicado simples caminho==valor avaliado no corpo de um callback externo. */
+export interface WorkflowCallbackPredicate {
+    /** Caminho dot-notation no corpo do callback (ex.: 'data.callbackType'). */
+    path: string;
+    /** Valor exato (comparação por String(valor) === equals). */
+    equals: string;
+}
+/**
+ * Retry Scope Control Configuration (2026-07)
+ *
+ * Subgrafo retentável: os nós FILHOS (React Flow `parentId`) formam um
+ * sub-workflow que é reexecutado (Mastra `.dountil`) até a iteração terminar
+ * sem falha ou `maxAttempts` esgotar. Falha de iteração = node interno lançou
+ * erro OU awaitCallback saiu com `outcome` 'error'/'timeout'.
+ */
+export interface RetryScopeControlConfig {
+    /** Máximo de tentativas do subgrafo (default 3, cap 5). */
+    maxAttempts?: number;
+    /** Delay entre tentativas em ms (default 5000, cap 60000 — inline sleep). */
+    retryDelayMs?: number;
+}
+/**
+ * Mirror Media Action Configuration (2026-07)
+ *
+ * Baixa uma URL externa (SSRF-guard aplicado) e re-hospeda no S3 do sistema —
+ * necessário para mídias de APIs externas com URL expirável (ex.: Suno).
+ * `trimSeconds` corta os primeiros N segundos de um MP3 (frame-walking JS,
+ * sem re-encode) — usado para gerar prévias configuráveis.
+ */
+export interface MirrorMediaActionConfig {
+    /** URL externa do arquivo (aceita templates). */
+    url: string;
+    /** Prefixo do nome do arquivo no S3 (default 'workflow-media'). */
+    filenamePrefix?: string;
+    /** Se definido, corta os primeiros N segundos do MP3 (prévia). */
+    trimSeconds?: number;
+}
+/**
+ * Voice Clone Action Configuration (2026-07)
+ *
+ * Clona a voz de uma URL de áudio no provider de TTS (ElevenLabs via
+ * app-integrations) e gera uma amostra falada expressiva hospedada no S3.
+ * O clone é EFÊMERO (registro + janitor no módulo voices) — deletar via
+ * action_voice_clone_delete ao final do fluxo.
+ */
+export interface VoiceCloneActionConfig {
+    /** URL pública do áudio com a voz a clonar (aceita templates). */
+    voiceUrl: string;
+    /** Texto da amostra gerada (default: texto expressivo pt-BR do sistema). */
+    sampleText?: string;
+    /** voice_settings do provider (fidelidade). */
+    voiceSettings?: {
+        stability?: number;
+        similarityBoost?: number;
+        style?: number;
+        speakerBoost?: boolean;
+    };
+}
+/** TTS com um clone efêmero existente → mp3 no S3. */
+export interface VoiceTtsActionConfig {
+    /** cloneId retornado pelo action_voice_clone (aceita templates). */
+    cloneId: string;
+    /** Texto a sintetizar (aceita templates — ex.: frase de verificação). */
+    text: string;
+}
+/** Deleta um clone efêmero (libera slot no provider). */
+export interface VoiceCloneDeleteActionConfig {
+    /** cloneId a deletar (aceita templates). */
+    cloneId: string;
 }
 /**
  * Query Database Action Configuration
+ *
+ * Queries the RAG databases (databases-documents) — same contract used by the
+ * AI agents' search tools. Rewritten 2026-07-06: the old shape
+ * `{ collection, operation, query, outputVariable }` targeted a dead Mongo API.
  */
 export interface QueryDatabaseActionConfig {
-    collection: string;
-    operation: 'find' | 'findOne' | 'count' | 'aggregate';
-    query: Record<string, unknown>;
-    outputVariable?: string;
+    /** Type of database to search (properties, vehicles, products, services, documents) */
+    databaseType: DatabaseType;
+    /** Names of the databases to search within (empty = validation error at design time) */
+    databaseNames: string[];
+    /** Free-text semantic search — supports {{variable}} templates */
+    searchText?: string;
+    /** Structured filters applied post-vector (aligned with Database{Type}Data schema) */
+    structuredFilters?: Record<string, unknown>;
+    /** Max results (default defined by the step factory) */
+    limit?: number;
 }
 /**
  * Create Lead Action Configuration
  */
 export interface CreateLeadActionConfig {
+    /**
+     * Source type for the contact ID.
+     * - 'context': extract from workflow context (contact, conversation, event)
+     * - 'specific': use the `contactId` configured in the node
+     * - `variable`: o `contactId` vem de uma `{{variável}}` do fluxo — ex.: a
+     *   saída de um node de busca de contato (`{{variables.clienteContato.contact.id}}`).
+     *   Mesmo padrão do `SendMessageActionConfig.contactSource`.
+     * @default 'context'
+     */
+    contactSource?: 'context' | 'specific' | 'variable';
     contactId?: string;
     funnelId?: string;
     step?: string;
     description?: string;
     value?: number;
-    assignToUserId?: string;
+    /**
+     * Assignment mode — 'auto' uses the funnel's distribution, 'user'/'team' are direct.
+     *
+     * - `variable`: o responsável vem de uma `{{variável}}` do fluxo, gravada no
+     *   MESMO campo `userId` — ex.: `{{event.userId}}` para atribuir ao criador do
+     *   evento de agenda que disparou o workflow. Mesmo padrão do `contactSource`
+     *   acima. O motor trata igual a `'user'`: a única diferença é qual controle
+     *   a UI mostra (dropdown de usuários vs. campo de variável).
+     */
+    assignTo?: 'auto' | 'user' | 'team' | 'variable';
+    /** Target user when assignTo === 'user' | 'variable' (aceita {{variável}}) */
+    userId?: string;
+    /** Target team when assignTo === 'team' */
+    teamId?: string;
+    /** Reaproveita lead aberto (não won/lost) do contato no funil em vez de criar. */
+    reuseOpenLead?: boolean;
+    /** Onde procurar lead aberto ao reaproveitar: só no funil do node (default) ou em qualquer funil. */
+    reuseScope?: 'funnel' | 'all';
+    /** Unidade onde a venda/captura aconteceu — gravada em lead.capture.unitId (aceita {{variável}}). */
+    unitId?: string;
+    /** Origem do lead (ex.: 'erp'). Aceita {{variável}}. */
+    origin?: string;
+    /** Nome em variables onde a saída { lead, reused } é gravada. */
+    saveAs?: string;
+}
+/**
+ * Update Lead Action Configuration
+ */
+export interface UpdateLeadActionConfig {
+    /**
+     * Source type for the lead ID.
+     * - 'context': extract from workflow context (lead)
+     * - 'specific': use the `leadId` configured in the node
+     * @default 'context'
+     */
+    leadSource?: 'context' | 'specific';
+    /** Target lead when leadSource === 'specific' */
+    leadId?: string;
+    /** Whitelisted lead fields to update — values support {{variable}} templates */
+    fields: Record<string, unknown>;
+}
+/**
+ * Send Template Action Configuration
+ */
+export interface SendTemplateActionConfig {
+    /** Channel used to send the template (defines provider + template source) */
+    channelId: string;
+    /** ID of the approved template to send */
+    templateId: string;
+    /** Template variables — values support {{variable}} templates */
+    templateVariables?: Record<string, string>;
+    /** Optional explicit contact — defaults to the contact from workflow context */
+    contactId?: string;
+    /** Janela de horário comercial — fora dela o run suspende até o próximo horário válido. */
+    businessHours?: WorkflowBusinessHoursConfig;
+    /**
+     * URL do arquivo do cabeçalho, no ENVIO. Aceita interpolação do fluxo
+     * (ex.: `{{variables.notaPdf.url}}`), porque no caso de uso o PDF é gerado
+     * em tempo de execução pelo node de nota fiscal.
+     */
+    headerMediaUrl?: string;
+    /** Nome do arquivo mostrado ao cliente. Também aceita interpolação. */
+    headerMediaFilename?: string;
+}
+/**
+ * Create Ticket Action Configuration
+ */
+export interface CreateTicketActionConfig {
+    title: string;
+    description?: string;
+    /** Target pipeline — when omitted, the service resolves the default pipeline */
+    pipelineId?: string;
+    stageId?: string;
+    contactId?: string;
+    priority?: 'low' | 'medium' | 'high' | 'urgent';
 }
 /**
  * Update Contact Action Configuration
  */
 export interface UpdateContactActionConfig {
+    /**
+     * Source type for the contact to update.
+     * - 'context' (default): use the contact from workflow context (contact / trigger author)
+     * - 'specific': use the `contactId` configured in the node (required in this mode)
+     * @default 'context'
+     */
+    contactSource?: 'context' | 'specific';
     contactId?: string;
     addTags?: string[];
     removeTags?: string[];
     customFields?: Record<string, unknown>;
+    /**
+     * Document (CPF/CNPJ) written to `personalInfo.document`. Accepts
+     * `{{variables}}`; an empty value after resolving is ignored.
+     */
+    document?: string;
+    /** City written to `personalInfo.address.city`. Empty is ignored. */
+    city?: string;
+    /** State (UF) written to `personalInfo.address.state`. Empty is ignored. */
+    state?: string;
+    /**
+     * Text APPENDED to the contact notes — never replaces what is there. Skipped
+     * when the notes already contain the same text.
+     */
+    notes?: string;
+}
+/**
+ * Create Checklist Action Configuration (modulo Checklists+Units)
+ *
+ * Dispara a criacao de um ou mais Checklists a partir de um Form template do
+ * tipo 'checklist' (templateId), definindo o(s) destino(s) (units) e quem
+ * fica responsavel (assignee) por cada instancia criada.
+ */
+/**
+ * Alvo do node: SEMPRE unidades (sorteadas ou fixas).
+ *
+ * O modo `context_entity` (criar 1 checklist ligado ao lead/ticket do contexto)
+ * foi REMOVIDO em 14/08/2026 por decisão do dono: nunca foi solicitado e só
+ * fazia sentido em automação disparada por uma entidade. No gatilho agendado —
+ * que é o caso de uso real, o sorteio diário — não existe entidade no contexto,
+ * então a configuração salvava, ativava e não criava nada, em silêncio.
+ */
+export type CreateChecklistTarget = {
+    mode: 'draw_units';
+    count: number;
+} | {
+    mode: 'fixed_units';
+    unitIds: string[];
+};
+export type CreateChecklistAssignee = {
+    mode: 'unit_manager';
+} | {
+    mode: 'fixed_user';
+    userId: string;
+};
+export interface CreateChecklistActionConfig {
+    templateId: string;
+    target: CreateChecklistTarget;
+    assignee: CreateChecklistAssignee;
+    /** Prazo do checklist criado, em MINUTOS. Ausente = usa o padrão do modelo. */
+    dueMinutes?: number;
+    addCreatorAsFollower?: boolean;
+}
+/** Node de busca: unidade por CNPJ/CPF. Saída { found, unit } gravada em variables[saveAs]. */
+export interface FindUnitActionConfig {
+    document: string;
+    saveAs: string;
+}
+/** Node de busca: usuário por documento → código → email (cascata). Saída { found, user, matchedBy }. */
+export interface FindUserActionConfig {
+    document?: string;
+    code?: string;
+    email?: string;
+    saveAs: string;
+}
+/** Node de busca/criação: contato por telefone → email. Saída { found, contact, created }. */
+export interface FindContactActionConfig {
+    phone?: string;
+    email?: string;
+    name?: string;
+    createIfMissing?: boolean;
+    saveAs: string;
+}
+/**
+ * Url To Pdf Action Configuration (Task D2, 2026-08-26)
+ *
+ * Converte uma PÁGINA WEB em PDF (Gotenberg/Chromium) e hospeda o arquivo no
+ * S3, devolvendo a URL pública — é o que anexa a NOTA FISCAL na mensagem de
+ * pós-venda (a Linx devolve só o XML; o PDF sai da página pública da SEFAZ).
+ * O node é genérico de propósito: serve contrato, proposta, catálogo, recibo.
+ *
+ * Saída gravada em `variables[saveAs]` (CLAUDE.md NUNCA #91):
+ * `{ ok, url, filename, erro }` — `url`/`filename` vazios quando `ok: false`.
+ * O node é FAIL-SOFT: nenhuma falha sobe como erro de execução.
+ */
+export interface UrlToPdfActionConfig {
+    /** Página a converter. Aceita template: '{{triggerData.body.documentoFiscal.url}}'. */
+    url: string;
+    /** Nome do arquivo entregue no WhatsApp. Template. Default 'documento.pdf'. Extensão .pdf é garantida. */
+    filename?: string;
+    /** Espreme todo o conteúdo numa página só (bom para cupom/nota). Default false. */
+    singlePage?: boolean;
+    /** Nome da variável do fluxo onde o resultado é guardado (NUNCA #91). Obrigatório. */
+    saveAs: string;
+}
+/**
+ * Nfe Pdf Action Configuration (Task D8, 2026-08-26)
+ *
+ * Gera o PDF da NOTA FISCAL (DANFE NFC-e, modelo 65) a partir do XML
+ * autorizado que o coletor do ERP entrega no webhook, hospeda no S3 e devolve
+ * a URL pública — é o anexo que o cliente recebe no WhatsApp depois da compra.
+ *
+ * Diferente do `action_url_to_pdf`, que fotografa uma página de terceiro, aqui
+ * o documento é montado por nós a partir do XML: a URL de consulta da SEFAZ
+ * sai do próprio arquivo (`infNFeSupl/urlChave`), então uma nota do Rio Grande
+ * do Sul nunca imprime o endereço de outro estado.
+ *
+ * Saída gravada em `variables[saveAs]` (CLAUDE.md NUNCA #91):
+ * `{ ok, url, filename, numero, chave, erro }` — campos vazios quando
+ * `ok: false`. O node é FAIL-SOFT: nenhuma falha sobe como erro de execução,
+ * porque quando ele roda as mensagens de texto já foram entregues ao cliente.
+ *
+ * Modelo 55 (NF-e) é recusado com `ok: false` e motivo explícito: o DANFE dele
+ * tem leiaute próprio (A4, quadros, código de barras) e fica para depois.
+ */
+export interface NfePdfActionConfig {
+    /** XML completo da nota (`nfeProc`). Template: '{{triggerData.body.documentoFiscal.xml}}'. */
+    xml: string;
+    /** Nome do arquivo entregue no WhatsApp. Template. Default 'Nota fiscal {nNF}.pdf'. */
+    filename?: string;
+    /** Nome da variável do fluxo onde o resultado é guardado (NUNCA #91). Obrigatório. */
+    saveAs: string;
 }
 /**
  * Assign Action Configuration
@@ -190,15 +750,26 @@ export interface UpdateContactActionConfig {
 export interface AssignActionConfig {
     resourceType: 'ticket' | 'conversation' | 'lead';
     resourceId?: string;
+    /**
+     * Assignment mode written by the UI (AssignConfig.tsx).
+     * - 'auto': automatic distribution (context strategy)
+     * - 'user': direct assignment to `userId`
+     * - 'team': rotation within `teamId`
+     */
+    assigneeType?: 'auto' | 'user' | 'team';
     userId?: string;
     teamId?: string;
+    /** Legacy strategy vocabulary — still accepted via API/AI-modifier */
     strategy?: 'round_robin' | 'least_busy' | 'random' | 'specific_user';
 }
 /**
  * Set Variable Action Configuration
  */
 export interface SetVariableActionConfig {
-    variable: string;
+    /** Nome canônico gravado pela UI (SetVariableConfig.tsx) e pelo AI-modifier. */
+    variableName?: string;
+    /** Nome legado — aceito pelo step factory como fallback. */
+    variable?: string;
     value: string | number | boolean | null;
     expression?: string;
 }
@@ -233,18 +804,434 @@ export interface CreateConversationActionConfig {
      */
     channelId?: string;
     /**
-     * Optional variable name to store the created conversation.
-     * If provided, the conversation will be stored in context.variables[outputVariable].
-     * The conversation is always added to context.conversation regardless of this setting.
+     * De onde vem o canal (2026-09-30):
+     * - 'fixed' (padrão): o `channelId` configurado no nó;
+     * - 'lead_origin': o canal de origem do lead do fluxo (`lead.channelId`) —
+     *   no lead capturado por QR, o canal de confirmação do funil. Lead sem
+     *   canal faz o nó falhar com o motivo.
      */
-    outputVariable?: string;
+    channelSource?: 'fixed' | 'lead_origin';
+}
+/**
+ * Transfer Conversation Action Configuration (2026-09-23)
+ *
+ * Transfere a conversa para um usuário ou uma equipe pelo MESMO motor do botão
+ * "Transferir" do chat (`ConversationsService.transferConversation`): o usuário
+ * precisa atender o canal da conversa; a equipe roda o rodízio entre os membros
+ * que atendem o canal. Deu certo → pausa o agente de IA da conversa (se ativo)
+ * e segue pela saída Sucesso; não deu → saída Falha (ver
+ * `WORKFLOW_SUCCESS_FAILURE_NODE_TYPES`).
+ *
+ * Todo id aceita `{{variável}}` do fluxo.
+ */
+export interface TransferConversationActionConfig {
+    /**
+     * De onde vem a conversa.
+     * - 'context': a conversa do gatilho — ou, sem ela, a criada pelo nó logo antes
+     * - 'variable': `conversationId` traz um id ou uma `{{variável}}`
+     * @default 'context'
+     */
+    conversationSource?: 'context' | 'variable';
+    /** Conversa quando `conversationSource === 'variable'` (aceita {{variável}}). */
+    conversationId?: string;
+    /** Destino da transferência. */
+    transferTo: 'user' | 'team';
+    /**
+     * Como o destino foi escolhido na tela: da lista ('specific') ou por uma
+     * `{{variável}}` ('variable'). O motor trata os dois igual — muda só o
+     * controle que a tela mostra (mesmo padrão do `assignTo` do Criar lead).
+     * @default 'specific'
+     */
+    targetSource?: 'specific' | 'variable';
+    /** Usuário de destino quando `transferTo === 'user'` (aceita {{variável}}). */
+    userId?: string;
+    /** Equipe de destino quando `transferTo === 'team'` (aceita {{variável}}). */
+    teamId?: string;
+    /** Motivo gravado no histórico da conversa (aceita {{variável}}). */
+    reason?: string;
+}
+/**
+ * Motivos de encerramento que o nó CSAT oferece: só os que NÃO bloqueiam a
+ * pesquisa (spam, duplicada, expirada e sem resposta nunca recebem CSAT —
+ * `SATISFACTION_SKIP_CLOSE_REASONS` no backend).
+ */
+export declare const SATISFACTION_SURVEY_CLOSE_REASONS: readonly ["resolved", "transferred", "other"];
+export type SatisfactionSurveyCloseReason = (typeof SATISFACTION_SURVEY_CLOSE_REASONS)[number];
+/**
+ * "CSAT — Satisfação do Cliente" (2026-09-23)
+ *
+ * Encerramento ESTIMULADO com pesquisa ESTIMULADA: o nó encerra a conversa pelo
+ * mesmo funil do chat e envia a pesquisa de satisfação do canal mesmo com ela
+ * desligada lá (e mesmo com agente de IA atendendo). Texto, opções e prazo de
+ * resposta são os do canal — sem configuração no canal, os de
+ * `DEFAULT_CHANNEL_SATISFACTION_CONFIG`. A captura da nota é a mesma do
+ * encerramento pelo canal (`satisfaction`/`satisfactionPending` na conversa).
+ *
+ * Conversa que já estava encerrada: o nó não envia (saída Falha).
+ */
+export interface SatisfactionSurveyActionConfig {
+    /**
+     * De onde vem a conversa — mesmo contrato do Transferir conversa.
+     * - 'context': a conversa do gatilho — ou, sem ela, a criada pelo nó logo antes
+     * - 'variable': `conversationId` traz um id ou uma `{{variável}}`
+     * @default 'context'
+     */
+    conversationSource?: 'context' | 'variable';
+    /** Conversa quando `conversationSource === 'variable'` (aceita {{variável}}). */
+    conversationId?: string;
+    /** Motivo do encerramento. @default 'resolved' */
+    closeReason?: SatisfactionSurveyCloseReason;
+}
+/**
+ * "Pergunta" (2026-09-28)
+ *
+ * Um nó só pergunta, espera a resposta e confere se ela serve. O laço de
+ * tentativas vive DENTRO do nó, porque o desenho não aceita ciclo (`CICLO`):
+ * resposta que não serve recebe a mensagem de "não entendi" e a pergunta
+ * continua valendo, até acabarem as tentativas. É o molde dos motores de chat
+ * de mercado (Twilio "Send & Wait For Reply", ManyChat "Data Collection",
+ * Botpress "Capture Information", Typebot, Blip).
+ *
+ * Saídas — fonte ÚNICA em `askQuestionOutputHandles`:
+ * - tipo `options`: uma por opção (`option-<id>`); `number` e `text`: `answered`;
+ * - `invalid`: as tentativas acabaram sem resposta que sirva (não existe no tipo `text`,
+ *   que aceita qualquer resposta);
+ * - `no_reply`: o prazo venceu sem resposta que sirva.
+ * Saída sem ligação encerra o caminho ali, sem erro.
+ */
+export declare const ASK_QUESTION_ANSWER_TYPES: readonly ["options", "number", "text"];
+export type AskQuestionAnswerType = (typeof ASK_QUESTION_ANSWER_TYPES)[number];
+export interface AskQuestionOption {
+    /**
+     * Id ESTÁVEL da opção. A marca da saída é `option-<id>`, nunca o índice:
+     * apagar a opção do meio não pode mandar as ligações das outras para o
+     * caminho errado (é o que acontece no Selecionar, que marca por `case-N`).
+     */
+    id: string;
+    /** Rótulo da saída — também vale como resposta. */
+    label: string;
+    /** Outras respostas aceitas para esta opção (ex.: "sim", "s", "👍"). */
+    keywords?: string[];
+}
+export interface AskQuestionActionConfig {
+    /**
+     * De onde vem a conversa — mesmo contrato do Transferir conversa.
+     * - 'context': a conversa do gatilho — ou, sem ela, a criada pelo nó logo antes
+     * - 'variable': `conversationId` traz um id ou uma `{{variável}}`
+     * @default 'context'
+     */
+    conversationSource?: 'context' | 'variable';
+    /** Conversa quando `conversationSource === 'variable'` (aceita {{variável}}). */
+    conversationId?: string;
+    /** Texto da pergunta (aceita {{variável}}). */
+    message: string;
+    answerType: AskQuestionAnswerType;
+    /** Opções do tipo `options` (2 a `ASK_QUESTION_MAX_OPTIONS`). */
+    options?: AskQuestionOption[];
+    /** Menor número aceito no tipo `number` (inteiro). */
+    numberMin?: number;
+    /** Maior número aceito no tipo `number` (inteiro). */
+    numberMax?: number;
+    /**
+     * Mensagem de "não entendi" (aceita {{variável}}). Vazia = texto padrão
+     * que lista as respostas aceitas (`defaultAskQuestionRetryMessage`).
+     */
+    retryMessage?: string;
+    /**
+     * Quantas vezes a mensagem de "não entendi" pode sair antes da saída
+     * `invalid`. 0 a `ASK_QUESTION_MAX_RETRIES_CAP`.
+     * @default ASK_QUESTION_DEFAULT_MAX_RETRIES
+     */
+    maxRetries?: number;
+    /**
+     * Prazo para responder, contado do envio da pergunta. Teto de 30 dias
+     * (`WAIT_UNTIL_MAX_DURATION_MS`), o mesmo do Aguardar.
+     * @default ASK_QUESTION_DEFAULT_TIMEOUT
+     */
+    timeout?: {
+        duration: number;
+        unit: AskQuestionTimeoutUnit;
+    };
+    /** Variável que guarda o resultado — `{{variables.<saveAs>.answer}}`. */
+    saveAs?: string;
+}
+export type AskQuestionTimeoutUnit = Exclude<WaitDurationUnit, 'seconds'>;
+export declare const ASK_QUESTION_ANSWERED_HANDLE = "answered";
+export declare const ASK_QUESTION_INVALID_HANDLE = "invalid";
+export declare const ASK_QUESTION_NO_REPLY_HANDLE = "no_reply";
+export declare const ASK_QUESTION_OPTION_HANDLE_PREFIX = "option-";
+export declare const ASK_QUESTION_MAX_OPTIONS = 10;
+export declare const ASK_QUESTION_MAX_RETRIES_CAP = 5;
+export declare const ASK_QUESTION_DEFAULT_MAX_RETRIES = 2;
+export declare const ASK_QUESTION_DEFAULT_TIMEOUT: Readonly<{
+    duration: number;
+    unit: AskQuestionTimeoutUnit;
+}>;
+export declare function askQuestionOptionHandle(optionId: string): string;
+/**
+ * Saídas do nó "Pergunta", na ordem da tela. Fonte ÚNICA para tela (alças),
+ * validador (ligação em saída que não existe) e compilador (um ramo por saída).
+ */
+export declare function askQuestionOutputHandles(config: Partial<AskQuestionActionConfig> | undefined): string[];
+/**
+ * Texto padrão da mensagem de "não entendi" quando o nó não traz um: diz ao
+ * cliente o que serve como resposta, que é o que tira alguém do laço.
+ */
+export declare function defaultAskQuestionRetryMessage(config: Partial<AskQuestionActionConfig> | undefined): string;
+/**
+ * "Número sequencial" (2026-09-28)
+ *
+ * Entrega o próximo número de uma sequência com nome (ex.: o número da sorte de
+ * um sorteio): 0001, 0002… sem repetir, mesmo com vários clientes ao mesmo
+ * tempo. Quem recebeu cada número fica registrado — é a lista que o sorteio
+ * confere. A mesma execução pedindo de novo no mesmo nó recebe o MESMO número.
+ * A sequência é da empresa: dois fluxos com o mesmo nome dividem a numeração.
+ */
+export interface NextNumberActionConfig {
+    /**
+     * O que o nó numera (2026-09-29):
+     * - 'sequence': sequência com nome, só do fluxo (como sempre foi);
+     * - 'lead_coupon': cupom de sorteio do LEAD — o contador da empresa, o mesmo
+     *   da página de captura; o número vai para os cupons do lead.
+     * @default 'sequence'
+     */
+    target?: 'sequence' | 'lead_coupon';
+    /** De onde vem o lead no modo 'lead_coupon'. @default 'context' */
+    leadSource?: 'context' | 'variable';
+    /** Lead quando `leadSource === 'variable'` (id ou {{variável}}). */
+    leadId?: string;
+    /** Nome da sequência (modo 'sequence'). A chave ignora acento, maiúscula e espaço repetido. */
+    sequenceName: string;
+    /** Texto antes do número (ex.: "SORTE-"). */
+    prefix?: string;
+    /**
+     * Dígitos com zero à esquerda (0 = sem preencher).
+     * @default NEXT_NUMBER_DEFAULT_PAD_LENGTH
+     */
+    padLength?: number;
+    /** Primeiro número, quando a sequência ainda não existe. @default 1 */
+    startAt?: number;
+    /** Variável que guarda o resultado — `{{variables.<saveAs>.formatted}}`. */
+    saveAs?: string;
+}
+export declare const NEXT_NUMBER_DEFAULT_PAD_LENGTH = 4;
+export declare const NEXT_NUMBER_MAX_PAD_LENGTH = 12;
+/** Saída do nó "Número sequencial" — também vai para `variables[saveAs]`. */
+export interface NextNumberResult {
+    /** Nome da sequência, como no nó ("Cupons do lead" no modo 'lead_coupon'). */
+    sequence: string;
+    number: number;
+    /** Prefixo + número com zeros à esquerda (ex.: "0042"). */
+    formatted: string;
+    /** Lead que recebeu o cupom (modo 'lead_coupon'). */
+    leadId?: string;
+}
+/** Nome da "sequência" no modo 'lead_coupon' — é o que aparece em `sequence`. */
+export declare const NEXT_NUMBER_LEAD_COUPON_SEQUENCE = "Cupons do lead";
+export declare function formatSequenceNumber(number: number, padLength?: number, prefix?: string): string;
+/**
+ * "Salvar formulário" (2026-09-28)
+ *
+ * Junta valores do fluxo — em geral as respostas dos nós "Pergunta" — e grava
+ * como UMA resposta de formulário ligada ao lead: o mesmo lugar do formulário
+ * de captura (coleção `checklists`, `linkedEntity: lead`), que aparece na aba
+ * Formulários do lead. Nunca copia respostas para o documento do lead
+ * (NUNCA #80). Opção escrita pelo cliente vira a OPÇÃO do formulário (pelo
+ * rótulo ou pelo valor) e nota vira número.
+ *
+ * Saídas Sucesso/Falha (`WORKFLOW_SUCCESS_FAILURE_NODE_TYPES`). Falha =
+ * formulário apagado/desativado, lead não encontrado, campo obrigatório sem
+ * valor ou valor fora das opções — conferido ANTES de gravar, então a falha
+ * não deixa resposta pela metade no lead.
+ */
+export interface SaveFormResponseActionConfig {
+    /** Formulário (tipo `form`). */
+    formId: string;
+    /**
+     * Ligar a resposta a um lead (aparece na aba Formulários dele). Desligado, a
+     * resposta fica só no formulário. @default true
+     */
+    linkToLead?: boolean;
+    /**
+     * De onde vem o lead (quando `linkToLead`).
+     * - 'context': o lead do gatilho (ou o do contato do fluxo)
+     * - 'variable': `leadId` traz uma `{{variável}}` (ou um id)
+     * - 'specific': `leadId` é o lead escolhido na lista
+     * @default 'context'
+     */
+    leadSource?: 'context' | 'variable' | 'specific';
+    /** Lead quando `leadSource` é 'variable' ({{variável}}) ou 'specific' (id). */
+    leadId?: string;
+    /** Pergunta do formulário (id do campo) → valor: `{{variável}}` ou texto fixo. */
+    answers?: Record<string, string>;
+    /** Variável que guarda o resultado — `{{variables.<saveAs>.responseId}}`. */
+    saveAs?: string;
+}
+/** Saída do nó "Salvar formulário" — também vai para `variables[saveAs]`. */
+export interface SaveFormResponseResult {
+    success: boolean;
+    formId: string;
+    responseId?: string;
+    leadId?: string;
+    /** Quantas perguntas do formulário receberam valor. */
+    answered: number;
+    error?: string;
+}
+/**
+ * "Perguntar formulário" (2026-09-28)
+ *
+ * Faz TODAS as perguntas de um formulário pelo WhatsApp, uma por uma, com a
+ * mesma espera e conferência do nó "Pergunta" (prazo e "não entendi" por
+ * pergunta). O formulário é a fonte das perguntas: mudar o formulário muda a
+ * conversa, sem mexer no fluxo.
+ *
+ * Saídas: `answered` ("Respondeu" — todas as obrigatórias responderam) e
+ * `no_reply` ("Não respondeu" — o prazo de alguma pergunta venceu, ou uma
+ * obrigatória esgotou as tentativas). Pergunta OPCIONAL que esgota as
+ * tentativas é pulada.
+ *
+ * Para gravar as respostas no lead, ligue um "Salvar formulário" depois — os
+ * dois se completam (`{{variables.<saveAs>.answers.<id do campo>}}`).
+ */
+export interface AskFormActionConfig {
+    /** De onde vem a conversa — mesmo contrato do nó "Pergunta". @default 'context' */
+    conversationSource?: 'context' | 'variable';
+    conversationId?: string;
+    /** Formulário (tipo `form`) cujas perguntas serão feitas. */
+    formId: string;
+    /**
+     * Texto de cada pergunta no WhatsApp: id do campo → texto (aceita
+     * {{variável}}). Sem texto, vale `defaultAskFormQuestionText` (nome da
+     * pergunta, descrição e as opções numeradas).
+     */
+    messages?: Record<string, string>;
+    /**
+     * Perguntas do formulário que o nó NÃO faz (ids dos campos) — as que outro
+     * nó preenche, como o número da sorte do "Número sequencial".
+     */
+    skipFieldIds?: string[];
+    /** "Não entendi" por pergunta, 0 a `ASK_QUESTION_MAX_RETRIES_CAP`. @default ASK_QUESTION_DEFAULT_MAX_RETRIES */
+    maxRetries?: number;
+    /** Prazo de CADA pergunta. @default ASK_QUESTION_DEFAULT_TIMEOUT */
+    timeout?: {
+        duration: number;
+        unit: AskQuestionTimeoutUnit;
+    };
+    /** Variável com o resultado — `{{variables.<saveAs>.answers.<id do campo>.answer}}`. */
+    saveAs?: string;
+}
+/** Tipos de campo que o WhatsApp consegue perguntar e conferir. */
+export declare const ASK_FORM_ASKABLE_FIELD_TYPES: readonly FormFieldType[];
+/** O campo é perguntado pelo nó? (título, parágrafo, foto e arquivo não são.) */
+export declare function isAskFormFieldAskable(field: Pick<FormField, 'type'>): boolean;
+/** Faixa numérica que o campo aceita (nota: 1 a 5; escala: 0 a 10; número: livre). */
+export declare function askFormNumberRange(field: Pick<FormField, 'type' | 'validation'>): {
+    min: number;
+    max: number;
+};
+/**
+ * Texto padrão da pergunta no WhatsApp: nome em negrito, descrição, e — em
+ * campo de escolha — as opções numeradas (o número também vale como
+ * resposta). Fonte ÚNICA para a tela (prévia) e o motor.
+ */
+/**
+ * As opções do campo valem pelo NÚMERO da posição na lista? Não quando alguma
+ * opção já É um número ("1", "2", "3") — aí "2" seria ambíguo, e a lista sai
+ * com marcadores em vez de números.
+ */
+export declare function askFormOptionsByPosition(field: Pick<FormField, 'options'>): boolean;
+export declare function defaultAskFormQuestionText(field: Pick<FormField, 'type' | 'label' | 'description' | 'options' | 'validation'>): string;
+/**
+ * Perguntas que um "Salvar formulário" DEPOIS do "Perguntar formulário"
+ * preenche com OUTRO valor (número sequencial, texto fixo, outra Pergunta) —
+ * o nó não as faz: a resposta do cliente seria jogada fora (2026-09-28,
+ * número da sorte perguntado ao cliente no teste). Fonte ÚNICA para o motor e
+ * a tela. Devolve id do campo → nome do "Salvar formulário" que o preenche.
+ *
+ * Vale só com `saveAs`: sem ele o "Salvar formulário" nem tem como usar as
+ * respostas do questionário, e tudo pareceria "preenchido por outro valor".
+ * `saves` = os "Salvar formulário" que vêm DEPOIS deste nó no desenho.
+ */
+export declare function askFormFieldsFilledElsewhere(ask: {
+    formId?: string;
+    saveAs?: string;
+}, saves: Array<{
+    label: string;
+    config: {
+        formId?: string;
+        answers?: Record<string, string>;
+    };
+}>): Record<string, string>;
+/** Saídas do nó "Perguntar formulário" — "Respondeu" e "Não respondeu". */
+export declare function askFormOutputHandles(): string[];
+/**
+ * Nós que perguntam ao cliente e DORMEM esperando a resposta ("Pergunta" e
+ * "Perguntar formulário"). Valem para os dois as mesmas regras de desenho:
+ * ramificam por saída, não entram em caminhos paralelos nem em repetição, e
+ * não convivem com a regra de cancelamento "Mensagem recebida".
+ */
+export declare const WORKFLOW_QUESTION_NODE_TYPES: readonly WorkflowNodeType[];
+export declare function isWorkflowQuestionNodeType(type: string): boolean;
+/**
+ * Saídas de um nó de pergunta — fonte ÚNICA para tela, validador e
+ * compilador. `null` quando o tipo não é de pergunta.
+ */
+export declare function questionNodeOutputHandles(type: string, config: unknown): string[] | null;
+/** Uma pergunta do formulário depois do nó. */
+export interface AskFormAnswer {
+    /** Nome da pergunta no formulário. */
+    label: string;
+    /** Rótulo da opção (lista em múltipla escolha), número ou texto. `null` sem resposta. */
+    answer: string | number | string[] | null;
+    /** O que o cliente mandou, na ordem. */
+    text: string;
+    /** `skipped` = opcional que esgotou as tentativas. */
+    status: AskQuestionStatus | 'skipped';
+}
+/** Saída do nó "Perguntar formulário" — também vai para `variables[saveAs]`. */
+export interface AskFormResult {
+    path: string;
+    status: 'answered' | 'no_reply';
+    formId: string;
+    /** id do campo → resposta. Só as perguntas feitas. */
+    answers: Record<string, AskFormAnswer>;
+    /** Perguntas respondidas. */
+    answered: number;
+    /** Onde parou, quando `no_reply`. */
+    stoppedAt?: {
+        fieldId: string;
+        label: string;
+        reason: 'invalid' | 'no_reply';
+    };
+    conversationId?: string;
+}
+/** Como a pergunta terminou. */
+export type AskQuestionStatus = 'answered' | 'invalid' | 'no_reply';
+/**
+ * Saída do nó "Pergunta" — é também o que vai para `variables[saveAs]`.
+ */
+export interface AskQuestionResult {
+    /** Marca da saída seguida (`option-<id>`, `answered`, `invalid` ou `no_reply`). */
+    path: string;
+    status: AskQuestionStatus;
+    /** Rótulo da opção, número ou texto aceito. `null` sem resposta que sirva. */
+    answer: string | number | null;
+    /** Id da opção escolhida (tipo `options`). */
+    optionId?: string;
+    /** O que o cliente mandou, na ordem (mensagens juntas por quebra de linha). */
+    text: string;
+    /** Respostas que não serviram. */
+    attempts: number;
+    /** ISO 8601 — quando a resposta que serviu chegou. */
+    answeredAt?: string;
+    conversationId?: string;
 }
 /**
  * IF Control Configuration
  */
 export interface IfControlConfig {
     condition: string;
-    operator?: 'equals' | 'not_equals' | 'contains' | 'not_contains' | 'greater_than' | 'less_than' | 'is_empty' | 'is_not_empty';
+    operator?: WorkflowConditionOperator;
     value?: string | number | boolean | null;
 }
 /**
@@ -256,14 +1243,8 @@ export interface SwitchControlConfig {
         value: string | number | boolean | null;
         label?: string;
     }>;
+    /** default: true — a UI e o motor tratam undefined como habilitado (defaultCase !== false) */
     defaultCase?: boolean;
-}
-/**
- * Delay Control Configuration
- */
-export interface DelayControlConfig {
-    duration: number;
-    unit: 'seconds' | 'minutes' | 'hours' | 'days';
 }
 /**
  * Loop Control Configuration
@@ -272,6 +1253,299 @@ export interface LoopControlConfig {
     items?: string;
     maxIterations?: number;
     condition?: string;
+}
+/**
+ * Unidade de tempo das esperas por duração.
+ *
+ * `seconds` existe por causa do disparo em lote: o coletor do ERP entrega N vendas
+ * a cada 5 minutos e todos os workflows executam juntos. Espalhar em passos de 1
+ * minuto ainda agrupa — a menor unidade útil é o segundo.
+ */
+export type WaitDurationUnit = 'seconds' | 'minutes' | 'hours' | 'days';
+/**
+ * Até quando o node "Aguardar" espera. União discriminada por `mode` —
+ * exatamente um dos quatro formatos.
+ *
+ * - `duration`: espera um tempo corrido. Teto de 30 dias (rejeitado no save,
+ *   saturado em runtime).
+ * - `random_duration`: espera um tempo sorteado entre `min` e `max`. Mesmo teto de 30 dias,
+ *   aplicado ao `max`. Sorteia uma vez, na primeira execução.
+ * - `time`: espera até o próximo HH:mm, no fuso resolvido. `weekdays` (0=Dom..6=Sáb)
+ *   restringe os dias aceitos; ausente = qualquer dia.
+ * - `business_hours`: espera até a próxima abertura da janela. Se já estiver
+ *   DENTRO da janela, o node não suspende — segue na hora.
+ */
+export type WaitUntilConfig = {
+    mode: 'duration';
+    duration: number;
+    unit: WaitDurationUnit;
+} | {
+    /**
+     * Espera um tempo SORTEADO entre `min` e `max`, inclusive.
+     *
+     * Existe para quebrar rajada: workflows disparados no mesmo instante saem
+     * espalhados no tempo, em vez de baterem juntos no provedor (o que já causou
+     * bloqueio de canal de WhatsApp em 30/08/2026).
+     *
+     * O sorteio acontece UMA vez, na primeira execução do nó, e o horário de volta
+     * é gravado no snapshot. A retomada obedece ao gravado — se sorteasse de novo,
+     * a espera poderia nunca terminar.
+     */
+    mode: 'random_duration';
+    min: number;
+    max: number;
+    unit: WaitDurationUnit;
+} | {
+    mode: 'time';
+    time: string;
+    weekdays?: number[];
+    timezone?: string;
+} | {
+    mode: 'business_hours';
+    businessHours: WorkflowBusinessHoursConfig;
+};
+/**
+ * Quem originou um evento observado pelo node "Aguardar".
+ *
+ * - `user`       — atendente humano
+ * - `ai`         — agente de IA
+ * - `automation` — workflow / automação do sistema
+ * - `api`        — integração externa via API pública
+ *
+ * `api` já existe no vocabulário porque o catálogo foi desenhado para crescer
+ * (ex.: "Lead criado → por API"), mas HOJE nenhum evento do
+ * `WAIT_CANCEL_EVENT_ACTORS` o oferece: mensagem é o único evento com a origem
+ * gravada no dado (`ConversationMessage.senderType`), e lá não existe API.
+ * Ligar um evento novo exige antes gravar o autor na entidade — lead e contato
+ * não guardam quem os criou.
+ */
+export declare const WORKFLOW_EVENT_ACTORS: readonly ["user", "ai", "automation", "api"];
+export type WorkflowEventActor = typeof WORKFLOW_EVENT_ACTORS[number];
+/**
+ * Um evento que cancela a espera do node "Aguardar" (formato LEGADO de
+ * `config.cancelEvent`, aposentado pela aba Cancelamento em 2026-09-14 — D2).
+ * Mantido enquanto a migração `2026-09-14-001` não rodou em todos os ambientes
+ * e para a leitura do payload de execuções paradas no deploy.
+ * @deprecated use `WorkflowCancellationRule`.
+ */
+export interface WaitCancelEvent {
+    type: string;
+    actors?: WorkflowEventActor[];
+}
+/** Entidade a que um evento de cancelamento aponta. */
+export type WorkflowCancellationEntityKind = 'conversation' | 'contact' | 'lead' | 'ticket' | 'event';
+export interface WorkflowCancellationEventSpec {
+    entity: WorkflowCancellationEntityKind;
+    /** Campo do payload do evento que carrega o id da entidade. */
+    idField: string;
+    /** Origens que o evento distingue. Vazio = não distingue (a UI não mostra o sub-select e o motor ignora `actors`). */
+    actors: readonly WorkflowEventActor[];
+}
+/**
+ * FONTE ÚNICA dos eventos da aba Cancelamento (spec 2026-09-14 §1.2): UI,
+ * validação e motor leem daqui. Só entram eventos que apontam para alguém.
+ * `calendar_event.cancelled` entra porque o publisher carrega `eventId` e
+ * `contactId` antes de apagar (o vigia casa pelo id, não precisa da entidade).
+ */
+export declare const WORKFLOW_CANCELLATION_EVENTS: {
+    readonly 'message.received': {
+        readonly entity: "conversation";
+        readonly idField: "conversationId";
+        readonly actors: readonly [];
+    };
+    readonly 'message.sent': {
+        readonly entity: "conversation";
+        readonly idField: "conversationId";
+        readonly actors: readonly ["user", "ai", "automation"];
+    };
+    readonly 'conversation.created': {
+        readonly entity: "conversation";
+        readonly idField: "conversationId";
+        readonly actors: readonly [];
+    };
+    readonly 'conversation.updated': {
+        readonly entity: "conversation";
+        readonly idField: "conversationId";
+        readonly actors: readonly [];
+    };
+    readonly 'conversation.closed': {
+        readonly entity: "conversation";
+        readonly idField: "conversationId";
+        readonly actors: readonly [];
+    };
+    readonly 'conversation.assigned': {
+        readonly entity: "conversation";
+        readonly idField: "conversationId";
+        readonly actors: readonly [];
+    };
+    readonly 'contact.created': {
+        readonly entity: "contact";
+        readonly idField: "contactId";
+        readonly actors: readonly [];
+    };
+    readonly 'contact.updated': {
+        readonly entity: "contact";
+        readonly idField: "contactId";
+        readonly actors: readonly [];
+    };
+    readonly 'lead.created': {
+        readonly entity: "lead";
+        readonly idField: "leadId";
+        readonly actors: readonly [];
+    };
+    readonly 'lead.updated': {
+        readonly entity: "lead";
+        readonly idField: "leadId";
+        readonly actors: readonly [];
+    };
+    readonly 'lead.stage_changed': {
+        readonly entity: "lead";
+        readonly idField: "leadId";
+        readonly actors: readonly [];
+    };
+    readonly 'lead.won': {
+        readonly entity: "lead";
+        readonly idField: "leadId";
+        readonly actors: readonly [];
+    };
+    readonly 'lead.lost': {
+        readonly entity: "lead";
+        readonly idField: "leadId";
+        readonly actors: readonly [];
+    };
+    readonly 'ticket.created': {
+        readonly entity: "ticket";
+        readonly idField: "ticketId";
+        readonly actors: readonly [];
+    };
+    readonly 'ticket.updated': {
+        readonly entity: "ticket";
+        readonly idField: "ticketId";
+        readonly actors: readonly [];
+    };
+    readonly 'ticket.status_changed': {
+        readonly entity: "ticket";
+        readonly idField: "ticketId";
+        readonly actors: readonly [];
+    };
+    readonly 'ticket.assigned': {
+        readonly entity: "ticket";
+        readonly idField: "ticketId";
+        readonly actors: readonly [];
+    };
+    readonly 'ticket.resolved': {
+        readonly entity: "ticket";
+        readonly idField: "ticketId";
+        readonly actors: readonly [];
+    };
+    readonly 'ticket.closed': {
+        readonly entity: "ticket";
+        readonly idField: "ticketId";
+        readonly actors: readonly [];
+    };
+    readonly 'calendar_event.created': {
+        readonly entity: "event";
+        readonly idField: "eventId";
+        readonly actors: readonly [];
+    };
+    readonly 'calendar_event.updated': {
+        readonly entity: "event";
+        readonly idField: "eventId";
+        readonly actors: readonly [];
+    };
+    readonly 'calendar_event.cancelled': {
+        readonly entity: "event";
+        readonly idField: "eventId";
+        readonly actors: readonly [];
+    };
+};
+export type WorkflowCancellationEventType = keyof typeof WORKFLOW_CANCELLATION_EVENTS;
+export declare const WORKFLOW_CANCELLATION_EVENT_TYPES: readonly WorkflowCancellationEventType[];
+/** Uma regra da aba Cancelamento (spec §1.1). */
+export interface WorkflowCancellationRule {
+    eventType: WorkflowCancellationEventType;
+    /** "Quem fez". Só tem efeito nos eventos que o catálogo declara com origens. Vazio/ausente = qualquer origem. */
+    actors?: WorkflowEventActor[];
+    /** "A quem se refere": template resolvido no contexto do nó (ex.: '{{contact.id}}'). Ausente = entidade padrão do evento. */
+    refersTo?: string;
+}
+export interface WorkflowNodeCancellation {
+    rules: WorkflowCancellationRule[];
+}
+/**
+ * Marca (`sourceHandle`) da saída vermelha "Cancelado" do nó Aguardar
+ * (spec 2026-09-20 §7.1, Fase 4b).
+ *
+ * NÃO pode ser `'event'`: essa era a marca da saída "Cancelado" ANTIGA, e a
+ * migração `2026-09-14-001` apaga toda ligação que sai dela — junto com a
+ * árvore de nós atrás dela. Também não pode ser `'timeout'`, que é a saída
+ * que segue depois da espera.
+ */
+export declare const WORKFLOW_WAIT_CANCELLED_HANDLE = "cancelled";
+/**
+ * O Aguardar tem a saída "Cancelado"? Fonte ÚNICA para tela, validação e
+ * compilador (spec 2026-09-20 §7.1): a saída existe quando o nó tem regra
+ * PRÓPRIA na aba Cancelamento — regra de outro nó (ou do gatilho) não desenha
+ * saída aqui, mesmo que também desvie a execução por esta (D13).
+ */
+export declare function waitHasCancelledOutput(node: Pick<WorkflowNode, 'type' | 'data'>): boolean;
+/**
+ * @deprecated recorte do catálogo novo com os 4 eventos que o Aguardar antigo
+ * aceitava. Some junto com `WaitCancelEvent`.
+ */
+export declare const WAIT_CANCEL_EVENT_ACTORS: Readonly<Record<string, readonly WorkflowEventActor[]>>;
+/**
+ * Wait For Control Configuration (control_wait_for)
+ * Espera até `until` OU até o evento de cancelamento — duas saídas: 'timeout' | 'event'.
+ */
+export interface WaitForControlConfig {
+    /**
+     * Até quando esperar. Ausente = fallback `{ mode: 'duration', duration: 24, unit: 'hours' }`.
+     */
+    until?: WaitUntilConfig;
+    /** Cancelamento opcional — vale para os TRÊS modos de `until`. */
+    /** @deprecated D2 — migrado para `data.cancellation` pela migração 2026-09-14-001. */
+    cancelEvent?: {
+        /**
+         * Lista canônica de eventos que cancelam (é um OU: basta um acontecer).
+         * Ausente/vazia sem `eventType` legado = sem cancelamento.
+         */
+        events?: WaitCancelEvent[];
+        /**
+         * @deprecated Formato antigo (um evento só), gravado pela UI até 2026-08-30.
+         * Continua sendo LIDO como `[{ type: eventType }]` — workflow já salvo não
+         * muda de comportamento. A UI nova grava `events`.
+         */
+        eventType?: string;
+        entityType?: string;
+        matchField?: string;
+        matchValue?: string;
+    };
+}
+/**
+ * Lê a lista de eventos de cancelamento de um `cancelEvent`, aceitando o
+ * formato novo (`events`) e o legado (`eventType`). Ponto ÚNICO da compat —
+ * motor, validação e UI passam por aqui em vez de cada um reimplementar o
+ * fallback e divergir.
+ */
+export declare function readWaitCancelEvents(cancelEvent: WaitForControlConfig['cancelEvent']): WaitCancelEvent[];
+/**
+ * Teto de espera do modo `duration`/`random_duration` do Aguardar e do prazo de
+ * resposta da Pergunta / Perguntar formulário (30 dias — era 72h até 03/11/2026).
+ * Aplicado no save e em runtime. É proteção contra erro de digitação, não limite
+ * técnico: a espera vive na foto do run + despertador da fila, sem prazo próprio.
+ */
+export declare const WAIT_UNTIL_MAX_DURATION_DAYS = 30;
+export declare const WAIT_UNTIL_MAX_DURATION_MS: number;
+/**
+ * Split Control Configuration (control_split — teste A/B)
+ * sourceHandle das edges: 'path-0'..'path-N' (índice do path).
+ */
+export interface SplitControlConfig {
+    paths: Array<{
+        label: string;
+        weight: number;
+    }>;
 }
 /**
  * AI Agent Node Configuration
@@ -292,44 +1566,133 @@ export interface AIAgentNodeConfig {
     waitForResponse?: boolean;
     /** When true, if the conversation has no messages, fetches history from the last conversation of the same contact+channel */
     includeHistory?: boolean;
+    /** Janela de horário comercial — fora dela o run suspende até o próximo horário válido (o agente roda no horário, não de madrugada). */
+    businessHours?: WorkflowBusinessHoursConfig;
+    /**
+     * Só entrega a conversa ao agente, sem fazê-lo falar agora (2026-11-16).
+     * Grava `agentId` + `agentStatus: 'active'` na conversa; o agente responde
+     * a próxima mensagem do cliente e todas as seguintes. Caso de uso: o
+     * workflow manda um modelo do WhatsApp oficial e a IA atende a resposta.
+     * Com isso ligado, `customPrompt`, `waitForResponse` e `includeHistory`
+     * não se aplicam.
+     */
+    assignOnly?: boolean;
 }
 /**
- * AI Processor Node Configuration
+ * AI Agent Inline Node Configuration
  *
- * A standalone AI processor that receives tools from connected workflow nodes.
- * Unlike AI Agent, this node doesn't reference an existing agent - it defines
- * its own prompt, model, and receives tools via the 'tools' targetHandle.
+ * A standalone Mastra Agent built inline inside the workflow. Unlike AIAgentNodeConfig
+ * (which references an existing AIAgent entity), this node defines its own system
+ * prompt, model, memory and receives tools dynamically from connected action nodes
+ * via the 'tools' targetHandle.
  *
- * Use this when you want the AI to have access to specific workflow actions
- * without creating a full AI Agent entity.
+ * Use this when you want a custom AI agent tailored to this workflow, without
+ * creating a full AI Agent entity in the database.
  */
-export interface AIProcessorNodeConfig {
-    /** System prompt defining the AI's behavior */
+export interface AIAgentInlineConfig {
+    /** Display name of the agent (used in logs and traces) */
+    nodeName?: string;
+    /** System prompt that defines the agent behavior */
     systemPrompt: string;
-    /** Model to use (defaults to configured provider's default) */
-    model?: string;
-    /** Temperature for response generation (0-2, default: 0.7) */
+    /** LLM model id (e.g. 'gpt-4o-mini', 'claude-haiku-4-5') — provider resolved automatically */
+    model: string;
+    /** Sampling temperature (0-2, default: 0.7) */
     temperature?: number;
-    /** Maximum tokens for response */
+    /** Maximum tokens for the response */
     maxTokens?: number;
-    /** Context type - defaults to 'conversation' */
-    contextType?: 'conversation' | 'contact' | 'lead';
-    /** Optional context entity ID */
-    contextId?: string;
-    /** Whether to wait for AI response before continuing workflow */
-    waitForResponse?: boolean;
+    /** Maximum iterations of the tool-calling loop (default: 5) */
+    maxIterations?: number;
+    /**
+     * Memory mode: 'thread' persists history per conversation, 'ephemeral' is stateless.
+     * @default 'ephemeral'
+     */
+    memoryMode?: 'thread' | 'ephemeral';
+    /** Input template (supports {{variable}} substitution from workflow context) */
+    input: string;
     /**
      * IDs of workflow nodes connected as tools (via 'tools' targetHandle).
-     * These are automatically populated by the WorkflowExecutor when
-     * processing edges with targetHandle='tools'.
-     * Action nodes connected here become available tools for the AI processor.
+     * Auto-populated by the WorkflowExecutor when processing edges with targetHandle='tools'.
      */
     toolNodeIds?: string[];
+    /** Preferred context type (defaults to 'conversation') */
+    contextType?: 'conversation' | 'contact' | 'lead';
+    /**
+     * Janela de horário comercial — fora dela o run suspende até o próximo horário
+     * válido. Aplica-se ao node inteiro; nodes de ação conectados como TOOLS
+     * ignoram o próprio businessHours (suspend indisponível no loop de tool-calling).
+     */
+    businessHours?: WorkflowBusinessHoursConfig;
+}
+/**
+ * Create Database Document Action Configuration
+ * Creates a new document in the databases-documents collection.
+ * Used for blog article generation, knowledge base entries, etc.
+ */
+export interface CreateDatabaseDocumentActionConfig {
+    /** ID do banco de dados onde salvar o documento */
+    databaseId: string;
+    /** Tipo do documento (default: 'documents') */
+    documentType?: string;
+    /** Título — suporta {{variável}} */
+    title: string;
+    /** Conteúdo — suporta {{variável}} */
+    content: string;
+    /** Resumo — suporta {{variável}} */
+    summary?: string;
+    /** Categoria do documento (default: 'article') */
+    category?: string;
+    /** Autor — suporta {{variável}} */
+    author?: string;
+    /** Keywords — separadas por vírgula ou {{variável}} */
+    keywords?: string;
+    /** Status inicial (default: 'draft') */
+    itemStatus?: 'published' | 'draft';
+}
+/**
+ * Skill Input Node Configuration
+ *
+ * Entry point of a workflow being used as a skill.
+ * Replaces the trigger for skill-type workflows and carries the skill metadata.
+ */
+export interface SkillInputConfig {
+    /** Descrição que o LLM lê pra decidir quando chamar */
+    description: string;
+    /** Modo de execução do skill */
+    executionMode: 'sync' | 'async';
+    /** JSON Schema dos parâmetros de entrada */
+    inputSchema: {
+        type: 'object';
+        properties: Record<string, {
+            type: 'string' | 'number' | 'boolean' | 'array';
+            description?: string;
+            enum?: string[];
+        }>;
+        required?: string[];
+    };
+    /** JSON Schema do retorno (opcional) */
+    outputSchema?: {
+        type: 'object';
+        properties: Record<string, {
+            type: 'string' | 'number' | 'boolean' | 'array' | 'object';
+            description?: string;
+        }>;
+    };
+}
+/**
+ * Skill Output Node Configuration
+ *
+ * Marks the exit point of a workflow being used as a skill.
+ * Maps workflow variables to the skill's output payload.
+ */
+export interface SkillOutputConfig {
+    /** Mapeamento de variáveis do contexto para o output do skill.
+     *  Ex: { "precoTotal": "{{variables.total}}" } */
+    outputMapping: Record<string, string>;
 }
 /**
  * Node Configuration - Union of all config types
  */
-export type NodeConfig = WebhookTriggerConfig | ScheduleTriggerConfig | EventTriggerConfig | AnyDateFieldTriggerConfig | InactivityTriggerConfig | SendMessageActionConfig | SendEmailActionConfig | HttpRequestActionConfig | QueryDatabaseActionConfig | CreateLeadActionConfig | UpdateContactActionConfig | AssignActionConfig | SetVariableActionConfig | IfControlConfig | SwitchControlConfig | DelayControlConfig | LoopControlConfig | AIAgentNodeConfig | AIProcessorNodeConfig | Record<string, unknown>;
+export type NodeConfig = WebhookTriggerConfig | ScheduleTriggerConfig | EventTriggerConfig | AnyDateFieldTriggerConfig | InactivityTriggerConfig | InstagramCommentTriggerConfig | InstagramMentionTriggerConfig | SendMessageActionConfig | SendEmailActionConfig | HttpRequestActionConfig | QueryDatabaseActionConfig | CreateLeadActionConfig | UpdateLeadActionConfig | FindUnitActionConfig | FindUserActionConfig | FindContactActionConfig | UrlToPdfActionConfig | NfePdfActionConfig | SendTemplateActionConfig | CreateTicketActionConfig | UpdateContactActionConfig | AssignActionConfig | TransferConversationActionConfig | SatisfactionSurveyActionConfig | AskQuestionActionConfig | AskFormActionConfig | NextNumberActionConfig | SaveFormResponseActionConfig | SetVariableActionConfig | IfControlConfig | SwitchControlConfig | LoopControlConfig | WaitForControlConfig | SplitControlConfig | AIAgentNodeConfig | AIAgentInlineConfig | CreateDatabaseDocumentActionConfig | RetryScopeControlConfig | MirrorMediaActionConfig | VoiceCloneActionConfig | VoiceTtsActionConfig | VoiceCloneDeleteActionConfig | SkillInputConfig | SkillOutputConfig | Record<string, unknown>;
 /**
  * Workflow Variable Value - Type-safe recursive value type for workflow variables
  */
@@ -354,6 +1717,13 @@ export interface WorkflowNodeData {
     label: string;
     description?: string;
     config: NodeConfig;
+    /**
+     * Aba Filtros dos nós NÃO-gatilho (Fase 3 liga o motor; a Fase 2 só garante que o
+     * campo sobrevive ao salvar). Gatilhos continuam gravando os seus em `config.filters`.
+     */
+    filters?: FilterCondition[];
+    /** Aba Cancelamento (todo nó, gatilho incluído). Vale do nó em diante (spec 2026-09-14, D1). */
+    cancellation?: WorkflowNodeCancellation;
 }
 /**
  * Workflow Node
@@ -371,10 +1741,10 @@ export interface WorkflowEdge {
     id: string;
     source: string;
     target: string;
-    sourceHandle?: string;
-    targetHandle?: string;
-    label?: string;
-    condition?: string;
+    sourceHandle?: string | undefined;
+    targetHandle?: string | undefined;
+    label?: string | undefined;
+    condition?: string | undefined;
 }
 /**
  * Workflow Definition
@@ -390,13 +1760,19 @@ export interface WorkflowViewport {
 export interface WorkflowDefinition {
     nodes: WorkflowNode[];
     edges: WorkflowEdge[];
-    variables?: WorkflowVariables;
-    version?: number;
-    viewport?: WorkflowViewport;
+    variables?: WorkflowVariables | undefined;
+    version?: number | undefined;
+    viewport?: WorkflowViewport | undefined;
 }
 /**
  * Workflow Folder Entity (Database Document)
  */
+/**
+ * Classificação de uso de um workflow/pasta — 'automation' (default) ou
+ * 'skill' (invocável por agentes IA). Workflows e pastas de cada tipo vivem
+ * em árvores separadas nas telas de Workflows e de Skills.
+ */
+export type WorkflowUsageType = 'automation' | 'skill';
 export interface WorkflowFolder {
     _id?: ObjectId;
     name: string;
@@ -404,10 +1780,20 @@ export interface WorkflowFolder {
     color?: string;
     icon?: string;
     parentId?: ObjectId;
+    /**
+     * Classificação de uso da pasta — separa a árvore de pastas de Workflows
+     * (automation) da de Skills. Ausente em docs legados = 'automation'.
+     */
+    usageType?: WorkflowUsageType;
     order?: number;
     appId: ObjectId;
     companyId: ObjectId;
     createdBy?: string;
+    /**
+     * De que coleção é o id em `createdBy`. Ver `CreatorStamp` em `common.ts`.
+     * Ausente = registro anterior a 2026-08-30 (a informação não existia).
+     */
+    createdByType?: ActorType;
     updatedBy?: string;
     createdAt: Date;
     updatedAt: Date;
@@ -435,6 +1821,8 @@ export interface CreateWorkflowFolderRequest {
     color?: string;
     icon?: string;
     parentId?: string;
+    /** Árvore a que a pasta pertence (Workflows × Skills). Default: 'automation' */
+    usageType?: WorkflowUsageType;
     order?: number;
 }
 /**
@@ -456,6 +1844,8 @@ export interface WorkflowFolderQuery {
     limit?: number;
     search?: string;
     parentId?: string | null;
+    /** Filtra pela árvore (Workflows × Skills). Ausente = todas. */
+    usageType?: WorkflowUsageType;
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
 }
@@ -477,22 +1867,71 @@ export interface Workflow {
     name: string;
     description?: string;
     status: WorkflowStatus;
+    /** Presente só quando a última pausa foi automática. Limpo ao reativar. */
+    autoPause?: WorkflowAutoPauseInfo;
+    /** Último aviso de falha frequente (2026-09-15) — trava de 1 aviso por
+     * `WORKFLOW_FREQUENT_FAILURES_ALERT_INTERVAL_HOURS`. Interno: não vai na API. */
+    frequentFailuresAlertedAt?: Date;
+    /**
+     * Resumo de execuções (2026-09-21), preenchido a partir do histórico e mantido
+     * incrementalmente a cada execução final. Alimenta as réguas de pausa automática
+     * e de aviso de falha frequente quando o histórico expira por validade.
+     * Interno: não vai na API, não é aceito de cliente.
+     */
+    executionSummary?: WorkflowExecutionSummary;
     definition: WorkflowDefinition;
     folderId?: ObjectId;
+    /** Classificação de uso. Default: 'automation' */
+    usageType?: 'automation' | 'skill';
     /** Environment where this workflow was created (development, production, etc.) */
     environment?: string;
     appId: ObjectId;
     companyId: ObjectId;
     createdBy?: string;
+    /**
+     * De que coleção é o id em `createdBy`. Ver `CreatorStamp` em `common.ts`.
+     * Ausente = registro anterior a 2026-08-30 (a informação não existia).
+     */
+    createdByType?: ActorType;
     updatedBy?: string;
     createdAt: Date;
     updatedAt: Date;
     deletedAt?: Date;
 }
+/** Janela, em dias, dos contadores de execução da listagem de workflows. */
+export declare const WORKFLOW_EXECUTION_STATS_WINDOW_DAYS = 30;
+/** Baldes em que a listagem classifica uma execução (a régua da pausa automática). */
+export declare const WORKFLOW_EXECUTION_STATS_BUCKETS: readonly ["completed", "failed", "customerFailed", "cancelled", "running", "interrupted"];
+export type WorkflowExecutionStatsBucket = (typeof WORKFLOW_EXECUTION_STATS_BUCKETS)[number];
+/**
+ * Contadores de execução de UM workflow na listagem (`GET /workflows?withStats=true`).
+ * Campo CALCULADO: existe só em `WorkflowResponse`, nunca no documento.
+ * `total` fecha com a soma: completed + failed + customerFailed + cancelled + running + interrupted.
+ */
+export interface WorkflowExecutionStats {
+    windowDays: number;
+    total: number;
+    completed: number;
+    failed: number;
+    customerFailed: number;
+    cancelled: number;
+    running: number;
+    interrupted: number;
+    lastExecutionAt?: string;
+    lastExecutionStatus?: WorkflowExecutionStatus;
+    /**
+     * Balde da ÚLTIMA execução, pela mesma régua que alimenta os contadores.
+     * É por ele que a tela rotula a última execução: sem isso o card diria
+     * "Falhou" ao lado de "0 falhas" (uma falha do cliente conta em
+     * `customerFailed`, não em `failed`).
+     * Ausente = backend anterior a esta versão; a tela cai no `lastExecutionStatus`.
+     */
+    lastExecutionBucket?: WorkflowExecutionStatsBucket;
+}
 /**
  * Workflow Response (API Response)
  */
-export interface WorkflowResponse extends Omit<Workflow, '_id' | 'folderId' | 'appId' | 'companyId' | 'createdAt' | 'updatedAt' | 'deletedAt'> {
+export interface WorkflowResponse extends Omit<Workflow, '_id' | 'folderId' | 'appId' | 'companyId' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'autoPause' | 'executionSummary'> {
     id: string;
     folderId?: string;
     appId: string;
@@ -500,20 +1939,86 @@ export interface WorkflowResponse extends Omit<Workflow, '_id' | 'folderId' | 'a
     createdAt: string;
     updatedAt: string;
     deletedAt?: string;
+    autoPause?: WorkflowAutoPauseResponse;
+    /**
+     * Contadores da janela. Só chega em `GET /workflows?withStats=true`;
+     * ausente = a listagem não pediu (e a tela não desenha nada novo).
+     */
+    executionStats?: WorkflowExecutionStats;
 }
 /**
- * Node Execution Record
+ * Single run entry for a node (supports multiple iterations/retries).
+ * Inspired by n8n runData format: one entry per execution attempt.
  */
-export interface NodeExecution {
-    nodeId: string;
-    nodeType: WorkflowNodeType;
-    status: NodeExecutionStatus;
-    startedAt: Date;
-    completedAt?: Date;
+export interface NodeRunEntry {
+    runIndex: number;
+    status: NodeRunEntryStatus;
+    startedAt: string;
+    completedAt?: string;
     input?: Record<string, unknown>;
     output?: Record<string, unknown>;
     error?: string;
     duration?: number;
+    suspendedPayload?: unknown;
+}
+/**
+ * Snapshot metadata for suspended/resumed executions (Mastra suspend/resume).
+ */
+export interface WorkflowSnapshotMeta {
+    runId: string;
+    workflowId: string;
+    status: 'running' | 'suspended' | 'completed' | 'failed' | 'cancelled';
+    suspendedAt?: string;
+    resumeAt?: string;
+}
+/**
+ * Por que uma execução foi cancelada (spec 2026-09-14 §4.2).
+ * `kind: 'user'` = botão manual; `kind: 'event'` = regra da aba Cancelamento (Fase 2).
+ */
+export interface WorkflowCancelReason {
+    kind: 'user' | 'event';
+    /** Instante do cancelamento, ISO 8601. */
+    at: string;
+    /** Quem clicou (kind 'user'). */
+    userId?: string;
+    /** Evento que casou (kind 'event'), ex.: 'message.received'. */
+    eventType?: string;
+    /** Entidade do evento: 'conversation' | 'lead' | 'contact' | 'ticket' | 'event'. */
+    entityKind?: string;
+    entityId?: string;
+    /** Nó cuja regra casou, e seu rótulo na hora do cancelamento. */
+    nodeId?: string;
+    nodeLabel?: string;
+    ruleIndex?: number;
+}
+/**
+ * Uma vez em que a execução, em vez de ser cancelada, seguiu pela saída
+ * "Cancelado" de um Aguardar (spec 2026-09-20 §7.1, Fase 4b).
+ *
+ * É LISTA em `WorkflowExecution.cancelDiversions`: o caminho vermelho pode
+ * conter outro Aguardar com saída vermelha, e o segundo desvio não apaga o
+ * primeiro.
+ *
+ * `at` é texto ISO 8601, como `WorkflowCancelReason.at` — o campo é lido pela
+ * tela e conferido por igualdade (o `$push` não duplica entrada com o mesmo
+ * `at`); nada aqui é comparado por faixa de data no Mongo.
+ */
+export interface WorkflowCancelDiversion {
+    /** Instante do desvio, ISO 8601. */
+    at: string;
+    /** Aguardar que desviou, e seu rótulo na hora do desvio. */
+    waitNodeId: string;
+    waitNodeLabel: string;
+    /** Evento que teria cancelado a execução, ex.: 'message.received'. */
+    eventType: string;
+    /** Entidade do evento: 'conversation' | 'lead' | 'contact' | 'ticket' | 'event'. */
+    entityKind: string;
+    entityId: string;
+    /** Nó cuja regra casou (pode ser o gatilho), e seu rótulo na hora do desvio. */
+    ruleNodeId: string;
+    ruleNodeLabel: string;
+    /** Texto em português que a tela mostra, montado na hora do desvio. */
+    description: string;
 }
 /**
  * Workflow Execution Entity (Database Document)
@@ -527,31 +2032,162 @@ export interface WorkflowExecution {
     triggerData?: Record<string, unknown>;
     context: Record<string, unknown>;
     variables: WorkflowVariables;
-    nodeExecutions: NodeExecution[];
+    /** Map<nodeId, run entries[]> — formato runData estilo n8n */
+    runData: Record<string, NodeRunEntry[]>;
+    /** Ordem de primeira execução dos nós, para rendering da UI timeline */
+    nodeOrder: string[];
     currentNodeId?: string;
     startedAt: Date;
     completedAt?: Date;
     error?: string;
+    /** Nó em que a execução falhou, quando identificável. */
+    failedNodeId?: string;
+    /** Rótulo do nó em que a execução falhou, no momento da falha. */
+    failedNodeLabel?: string;
     duration?: number;
     /** Indicates if this execution was triggered via test mode (for tracking/audit purposes only) */
     isTest?: boolean;
+    /**
+     * Falha parcial (2026-08-27): pelo menos um galho de um leque paralelo
+     * falhou E pelo menos um galho irmão entregou. O `status` continua
+     * `'failed'` — o histórico não mente —, mas execuções assim ficam FORA do
+     * contador de pausa automática (`getLastNExecutionStatuses`): telefone
+     * errado de um contato não pode desligar o fluxo de vendas.
+     */
+    partialFailure?: boolean;
+    /**
+     * Falha causada pelo ESTADO DO CLIENTE, não por defeito nosso (2026-09-01):
+     * janela de 24h fechada, número sem WhatsApp, contato em experimento da Meta,
+     * limite de marketing por usuário. O `status` continua `'failed'` — o
+     * histórico não mente —, mas execuções assim ficam FORA do contador de pausa
+     * automática (`getLastNExecutionStatuses`): cliente que não respondeu não
+     * pode desligar o fluxo. Mesmo molde de `partialFailure`.
+     */
+    customerStateFailure?: boolean;
+    /**
+     * Execução que ninguém terminou (2026-09-18): o processo do servidor parou no
+     * meio — deploy, queda, OOM — e o run morreu junto, deixando o histórico em
+     * `running` para sempre. Quem fecha é o varredor de zumbis
+     * (`ScheduledResumeWorker.sweepZombieExecutions`), que grava `status:
+     * 'failed'` — o histórico não mente — com esta flag.
+     *
+     * A flag existe porque não foi o workflow que falhou: fica FORA dos DOIS
+     * contadores (`getLastNExecutionStatuses`, da pausa automática, e
+     * `getRecentExecutionOutcomes`, do aviso de falha frequente). Sem ela, um
+     * deploy que pegue execuções no meio inventa falha — o aviso dispara com 5
+     * nas últimas 20, e um workflow de baixa frequência acumularia zumbis de
+     * vários deploys dentro da própria janela. Mesmo molde de
+     * `customerStateFailure`.
+     */
+    interrupted?: boolean;
+    /** Motivo do cancelamento. Só existe quando `status === 'cancelled'` (spec 2026-09-14). */
+    cancelledBy?: WorkflowCancelReason;
+    /**
+     * Os desvios pela saída "Cancelado" de um Aguardar (spec 2026-09-20 §7.1).
+     * Execução desviada NÃO é cancelada: ela segue pelo caminho vermelho e
+     * termina `completed`/`failed` conforme o que roda ali.
+     */
+    cancelDiversions?: WorkflowCancelDiversion[];
+    /** Chave única vinda do gatilho de webhook com "uma execução por identifier"
+     * ligado (2026-09-15). Índice único por workflow. */
+    identifier?: string;
+    /**
+     * Nó-gatilho que disparou a execução (23/09/2026 — o workflow pode ter
+     * vários gatilhos, e cada um roda o fluxo a partir dele). A retomada de um
+     * fluxo que dormiu recompila a partir do MESMO gatilho. Ausente em execução
+     * anterior a essa data: vale o primeiro gatilho do desenho.
+     */
+    triggerNodeId?: string;
     appId: ObjectId;
     companyId: ObjectId;
+    /**
+     * UUID do run Mastra associado a esta execução.
+     * Persiste o vínculo mastraRunId → executionId mesmo após restart do processo
+     * (o Map em memória do ExecutionRecorder é transitório).
+     * Usado por findExecutionIdByRunId para resume de runs suspensos.
+     */
+    mastraRunId?: string;
+    /**
+     * Instante em que a execução chegou a um status FINAL; o prazo de validade
+     * conta daqui. Ausente = nunca expira.
+     */
+    retentionStartsAt?: Date;
+}
+/** Por quantos dias uma execução em status FINAL fica guardada antes de expirar. */
+export declare const WORKFLOW_EXECUTION_RETENTION_DAYS = 30;
+/** Quantas execuções elegíveis o resumo do workflow guarda no anel (`executionSummary.recentOutcomes`). */
+export declare const WORKFLOW_EXECUTION_SUMMARY_RING_SIZE = 20;
+/**
+ * Uma execução elegível para as réguas de pausa automática / aviso de falha
+ * frequente, como registrada no anel de `executionSummary.recentOutcomes`.
+ */
+export interface WorkflowExecutionOutcome {
+    executionId: string;
+    startedAt: Date;
+    status: 'completed' | 'failed';
+    partialFailure?: boolean;
+    error?: string;
+}
+/**
+ * Resumo de execuções de UM workflow (2026-09-21), mantido no próprio
+ * documento do workflow para que as réguas de pausa automática e de aviso de
+ * falha frequente continuem funcionando depois que o histórico de execuções
+ * expira por validade. Ver `Workflow.executionSummary`.
+ */
+export interface WorkflowExecutionSummary {
+    lastExecution?: {
+        executionId: string;
+        startedAt: Date;
+        status: WorkflowExecutionStatus;
+    };
+    recentOutcomes?: WorkflowExecutionOutcome[];
+    /** Instante em que o resumo foi preenchido a partir do histórico completo. */
+    backfilledAt?: Date;
 }
 /**
  * Workflow Execution Response (API Response)
  */
-export interface WorkflowExecutionResponse extends Omit<WorkflowExecution, '_id' | 'workflowId' | 'appId' | 'companyId' | 'nodeExecutions' | 'startedAt' | 'completedAt'> {
+export interface WorkflowExecutionResponse extends Omit<WorkflowExecution, '_id' | 'workflowId' | 'appId' | 'companyId' | 'startedAt' | 'completedAt'> {
     id: string;
     workflowId: string;
     appId: string;
     companyId: string;
-    nodeExecutions: Array<Omit<NodeExecution, 'startedAt' | 'completedAt'> & {
-        startedAt: string;
-        completedAt?: string;
-    }>;
     startedAt: string;
     completedAt?: string;
+}
+/** Teto, em bytes, do que se guarda de entrada de UM nó numa execução. */
+export declare const WORKFLOW_NODE_INPUT_MAX_BYTES = 32768;
+/** Por quantos dias a entrada de um nó fica guardada. */
+export declare const WORKFLOW_NODE_INPUT_RETENTION_DAYS = 30;
+/** Uma execução em que o nó rodou e teve a entrada guardada. */
+export interface NodeRunListItem {
+    executionId: string;
+    /** Status da EXECUÇÃO (não do nó) — `WorkflowExecutionStatus`, nunca `NodeRunEntryStatus`. */
+    status: WorkflowExecutionStatus;
+    startedAt: string;
+    durationMs?: number;
+    /** Quantas vezes o nó recebeu entrada nesta execução (Repetição > 1). */
+    passes: number;
+    isTest: boolean;
+}
+export interface NodeRunListResponse {
+    items: NodeRunListItem[];
+    /** O workflow tem alguma execução (com ou sem contexto guardado)? Decide o texto do estado vazio. */
+    workflowHasExecutions: boolean;
+}
+/** O que chegou ao nó numa passagem. */
+export interface NodeRunInput {
+    createdAt: string;
+    /**
+     * A foto do que chegou. `unknown` de propósito: quando o que chegou não vira
+     * JSON, o valor guardado é um TEXTO de marcação, não um objeto.
+     */
+    input: unknown;
+    truncated: boolean;
+    originalBytes: number;
+}
+export interface NodeRunInputsResponse {
+    items: NodeRunInput[];
 }
 /**
  * Workflow Trigger Count (for inactivity triggers)
@@ -584,8 +2220,21 @@ export interface WorkflowTriggerCountResponse extends Omit<WorkflowTriggerCount,
 }
 /**
  * Workflow Event Types
+ *
+ * Members under "Planned / no publisher yet" are offered by the trigger UI but
+ * have no publish call site in the backend today — workflows subscribed to them
+ * never fire. Kept in the union to avoid breaking existing consumers/configs;
+ * adding a publisher promotes the member to its category group above.
  */
-export type WorkflowEventType = 'message.received' | 'message.sent' | 'message.delivered' | 'message.read' | 'conversation.created' | 'conversation.updated' | 'conversation.closed' | 'conversation.reopened' | 'conversation.assigned' | 'conversation.inactive' | 'contact.created' | 'contact.updated' | 'contact.deleted' | 'contact.tag_added' | 'contact.tag_removed' | 'contact.birthday' | 'contact.inactive' | 'lead.created' | 'lead.updated' | 'lead.stage_changed' | 'lead.won' | 'lead.lost' | 'lead.inactive' | 'ticket.created' | 'ticket.updated' | 'ticket.status_changed' | 'ticket.assigned' | 'ticket.resolved' | 'ticket.closed' | 'calendar_event.created' | 'calendar_event.updated' | 'calendar_event.cancelled' | 'webhook.received' | 'custom.event';
+export type WorkflowEventType = 'message.received' | 'message.sent' | 'conversation.created' | 'conversation.updated' | 'conversation.closed' | 'conversation.assigned' | 'contact.created' | 'contact.updated' | 'contact.tag_added' | 'contact.tag_removed' | 'lead.created' | 'lead.updated' | 'lead.stage_changed' | 'lead.won' | 'lead.lost'
+/**
+ * Captura por QR confirmada (2026-10-01): a pessoa preencheu a página de
+ * captura e mandou a mensagem de confirmação no WhatsApp. Publicado uma vez,
+ * na primeira confirmação do lead que a captura criou; o payload leva a
+ * conversa da confirmação (`conversationId`). Funil sem confirmação no
+ * WhatsApp não publica.
+ */
+ | 'lead.confirmed' | 'ticket.created' | 'ticket.updated' | 'ticket.status_changed' | 'ticket.assigned' | 'ticket.resolved' | 'ticket.closed' | 'calendar_event.created' | 'calendar_event.updated' | 'calendar_event.cancelled' | 'database.document.created' | 'database.document.updated' | 'form.submitted' | 'custom.event' | 'message.delivered' | 'message.read' | 'conversation.reopened' | 'conversation.inactive' | 'contact.deleted' | 'contact.birthday' | 'contact.inactive' | 'lead.inactive' | 'webhook.received' | 'instagram.comment.received' | 'instagram.mention.received' | 'facebook.comment.received';
 /**
  * Workflow Event
  */
@@ -604,50 +2253,58 @@ export interface WorkflowEvent {
  */
 export interface CreateWorkflowRequest {
     name: string;
-    description?: string;
-    status?: WorkflowStatus;
+    description?: string | undefined;
+    status?: WorkflowStatus | undefined;
     definition: WorkflowDefinition;
-    folderId?: string;
+    folderId?: string | undefined;
+    /** Classificação de uso. Default: 'automation' */
+    usageType?: WorkflowUsageType | undefined;
     /** Environment where this workflow is being created (auto-set by backend if not provided) */
-    environment?: string;
+    environment?: string | undefined;
 }
 /**
  * Update Workflow Request
  */
 export interface UpdateWorkflowRequest {
-    name?: string;
-    description?: string;
-    status?: WorkflowStatus;
-    definition?: WorkflowDefinition;
-    folderId?: string | null;
+    name?: string | undefined;
+    description?: string | undefined;
+    status?: WorkflowStatus | undefined;
+    definition?: WorkflowDefinition | undefined;
+    folderId?: string | null | undefined;
+    /** Classificação de uso (Workflows × Skills) — o backend já aceita no PATCH. */
+    usageType?: WorkflowUsageType | undefined;
 }
 /**
  * Workflow Query Parameters
  */
 export interface WorkflowQuery {
-    page?: number;
-    limit?: number;
-    search?: string;
-    status?: WorkflowStatus;
-    folderId?: string | null;
+    page?: number | undefined;
+    limit?: number | undefined;
+    search?: string | undefined;
+    status?: WorkflowStatus | undefined;
+    folderId?: string | null | undefined;
+    /** Filtra pela classificação de uso (tela de Workflows × tela de Skills). Ausente = todos. */
+    usageType?: WorkflowUsageType | undefined;
     /** Filter workflows by environment */
-    environment?: string;
-    sortBy?: string;
-    sortOrder?: 'asc' | 'desc';
+    environment?: string | undefined;
+    sortBy?: string | undefined;
+    sortOrder?: 'asc' | 'desc' | undefined;
+    /** `?withStats=true` liga os contadores de execução de cada item da listagem. */
+    withStats?: boolean | undefined;
 }
 /**
  * Workflow Execution Query Parameters
  */
 export interface WorkflowExecutionQuery {
-    page?: number;
-    limit?: number;
-    workflowId?: string;
-    status?: WorkflowExecutionStatus;
-    triggerType?: WorkflowNodeType;
-    startDate?: string;
-    endDate?: string;
-    sortBy?: string;
-    sortOrder?: 'asc' | 'desc';
+    page?: number | undefined;
+    limit?: number | undefined;
+    workflowId?: string | undefined;
+    status?: WorkflowExecutionStatus | undefined;
+    triggerType?: WorkflowNodeType | undefined;
+    startDate?: string | undefined;
+    endDate?: string | undefined;
+    sortBy?: string | undefined;
+    sortOrder?: 'asc' | 'desc' | undefined;
 }
 /**
  * Trigger Workflow Request
@@ -714,40 +2371,6 @@ export interface WorkflowExecutionContext {
     };
 }
 /**
- * Entity context for workflow execution.
- * Contains ONLY entity references — no workflow metadata.
- * Built by WorkflowContextBuilder.buildContextFromDoc().
- *
- * This type enforces separation between entity data and workflow execution fields
- * (workflowId, executionId, triggerType, etc.), preventing accidental mixing.
- */
-export interface WorkflowEntityContext {
-    conversation?: WorkflowExecutionContext['conversation'];
-    contact?: WorkflowExecutionContext['contact'];
-    lead?: WorkflowExecutionContext['lead'];
-    ticket?: WorkflowExecutionContext['ticket'];
-    event?: WorkflowExecutionContext['event'];
-}
-/**
- * Standard parameters for triggering a workflow execution.
- * ALL trigger services MUST use this interface — no exceptions.
- *
- * entityContext is REQUIRED — context must always be pre-built by
- * WorkflowContextBuilder before calling WorkflowTriggerRunner.run().
- */
-export interface TriggerWorkflowParams {
-    /** Raw MongoDB workflow document */
-    workflow: Record<string, unknown>;
-    /** Trigger node from workflow definition */
-    triggerNode: Record<string, unknown>;
-    /** ID of the entity being triggered */
-    entityId: string;
-    /** Pre-built entity context (REQUIRED — never optional) */
-    entityContext: WorkflowEntityContext;
-    /** Trigger-specific data (varies by trigger type) */
-    triggerData: Record<string, unknown>;
-}
-/**
  * Node Handler Result
  */
 export interface NodeHandlerResult {
@@ -759,10 +2382,14 @@ export interface NodeHandlerResult {
 }
 /**
  * Node Handler Interface
+ *
+ * The optional third `workflow` parameter allows handlers that need access to
+ * the full workflow definition (e.g. AIAgentInlineHandler builds tools from
+ * connected action nodes). Most handlers ignore it.
  */
 export interface INodeHandler {
     nodeType: WorkflowNodeType;
-    execute(node: WorkflowNode, context: WorkflowExecutionContext): Promise<NodeHandlerResult>;
+    execute(node: WorkflowNode, context: WorkflowExecutionContext, workflow?: WorkflowResponse): Promise<NodeHandlerResult>;
     validate?(node: WorkflowNode): boolean | string;
 }
 /**
@@ -804,4 +2431,87 @@ export interface WorkflowValidationResult {
         message: string;
         severity: 'error' | 'warning';
     }>;
+}
+/**
+ * Validação estrutural de workflow (2026-08-27).
+ *
+ * O backend é a única fonte de verdade das regras estruturais; o editor as
+ * consome por `POST /api/workflows/validate`. `nodeIds` é o que permite ao
+ * editor pintar de vermelho os nós culpados — o 422 do PATCH não carrega
+ * essa informação (o errorHandler só serializa `fieldErrors`).
+ */
+export declare const WORKFLOW_VALIDATION_CODES: readonly ["NODE_TYPE_DESCONHECIDO", "ARESTA_ORFA", "SEM_ENTRADA", "MULTIPLAS_ENTRADAS", "CICLO", "IF_SEM_CAMINHO", "IF_HANDLE_INVALIDO", "SWITCH_SEM_HANDLE", "SPLIT_HANDLE_INVALIDO", "LOOP_SAIDAS", "WAIT_FOR_SAIDAS", "FANOUT_JUNCAO", "FANOUT_ESPERA", "FANOUT_HORARIO", "SWITCH_HANDLE_NAO_COMPILAVEL", "CONTROL_FLOW_EM_LOOP", "RETRY_SAIDAS", "CONTROL_FLOW_EM_RETRY", "FANOUT_HTTP_AGUARDA", "SEM_GATILHO", "GATILHO_REPETIDO", "NO_SOLTO", "CONFIG_INVALIDA", "LEGADO", "CANCELAMENTO_INVALIDO", "WAIT_FOR_SAIDA_ANTIGA", "FILTRO_INVALIDO", "WAIT_FOR_CANCELADO_SEM_REGRA", "SUCESSO_FALHA_HANDLE_INVALIDO", "PERGUNTA_SAIDA_INVALIDA", "PERGUNTA_CANCELADA_PELA_RESPOSTA"];
+export type WorkflowValidationCode = (typeof WORKFLOW_VALIDATION_CODES)[number];
+export interface ValidationIssue {
+    code: WorkflowValidationCode;
+    /** Texto pronto para a tela, em português. */
+    message: string;
+    /** Nós que o editor deve destacar. Vazio quando o problema não é de um nó. */
+    nodeIds: string[];
+}
+export interface WorkflowValidationResponse {
+    isValid: boolean;
+    issues: ValidationIssue[];
+}
+/**
+ * `template` = template de MENSAGEM. `checklistTemplate` = modelo de checklist
+ * (`Form` com `type: 'checklist'`) — são coleções diferentes, e tratar os dois
+ * como `template` fazia o wizard de import oferecer templates de mensagem para
+ * remapear o modelo do node "Criar Checklist". `form` = formulário
+ * (`Form` com `type: 'form'`) dos nós "Perguntar formulário" e "Salvar
+ * formulário" (2026-09-28).
+ */
+export type WorkflowRefType = 'channel' | 'funnel' | 'funnelStep' | 'pipeline' | 'pipelineStage' | 'agent' | 'template' | 'user' | 'team' | 'contact' | 'database' | 'checklistTemplate' | 'unit' | 'form';
+export interface WorkflowExportRef {
+    token: string;
+    type: WorkflowRefType;
+    name: string | null;
+    sourceId: string;
+    required: boolean;
+    dependsOn?: string;
+}
+export interface WorkflowExportFolder {
+    tempId: string;
+    name: string;
+    description?: string;
+    color?: string;
+    icon?: string;
+    /** Árvore da pasta na origem (Workflows × Skills). Ausente em arquivos antigos = 'automation'. */
+    usageType?: WorkflowUsageType;
+    parentTempId?: string;
+}
+export interface WorkflowExportEntry {
+    name: string;
+    description?: string;
+    usageType?: 'automation' | 'skill';
+    folderTempId?: string;
+    definition: WorkflowDefinition;
+}
+export interface WorkflowExportFile {
+    formatVersion: 1;
+    kind: 'workflow' | 'bundle';
+    exportedAt: string;
+    folders?: WorkflowExportFolder[];
+    workflows: WorkflowExportEntry[];
+    references: WorkflowExportRef[];
+}
+export interface WorkflowImportPreviewRef extends WorkflowExportRef {
+    resolved: boolean;
+}
+export interface WorkflowImportPreview {
+    kind: 'workflow' | 'bundle';
+    folderCount: number;
+    workflowCount: number;
+    references: WorkflowImportPreviewRef[];
+    warnings: string[];
+}
+export interface WorkflowImportRequest {
+    file: WorkflowExportFile;
+    mappings: Record<string, string>;
+    targetFolderId?: string | null;
+}
+export interface WorkflowImportResult {
+    createdWorkflowIds: string[];
+    createdFolderIds: string[];
+    warnings: string[];
 }

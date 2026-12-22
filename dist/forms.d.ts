@@ -1,4 +1,4 @@
-import { TenantAwareDocument, PaginationQuery, ListResponse } from './common';
+import { ActorType, ListResponse, PaginationQuery, TenantAwareDocument } from './common';
 /**
  * FormFieldType - Tipos de campo suportados no builder
  */
@@ -21,7 +21,9 @@ export declare enum FormFieldType {
     HEADING = "heading",
     PARAGRAPH = "paragraph",
     CPF = "cpf",
-    CNPJ = "cnpj"
+    CNPJ = "cnpj",
+    PHOTO = "photo",
+    CONFORMITY = "conformity"
 }
 /**
  * FormFieldOption - Opcao para campos de escolha (select, radio, checkbox)
@@ -51,6 +53,33 @@ export interface FormConditionalLogic {
     value: string;
 }
 /**
+ * FormType - Diferencia formularios genericos de checklists (modulo Checklists+Units).
+ * 'checklist' habilita ChecklistSettings no Form e os campos FormFieldType.PHOTO/CONFORMITY.
+ */
+export type FormType = 'form' | 'checklist';
+/**
+ * ChecklistSettings - Configuracoes especificas de um Form do tipo 'checklist'.
+ */
+export interface ChecklistSettings {
+    requiresApproval: boolean;
+    /** Prazo padrão das aplicações deste modelo, em MINUTOS. */
+    defaultDueMinutes?: number;
+    scoreEnabled: boolean;
+    captureGps: boolean;
+}
+/**
+ * CONFORMITY_VALUES - Valores aceitos pelo campo FormFieldType.CONFORMITY.
+ */
+export declare const CONFORMITY_VALUES: readonly ["conforme", "nao_conforme", "na"];
+export type ConformityValue = (typeof CONFORMITY_VALUES)[number];
+/**
+ * PhotoFieldConfig - Configuracao do campo FormFieldType.PHOTO.
+ */
+export interface PhotoFieldConfig {
+    source: 'any' | 'camera_only';
+    maxPhotos?: number;
+}
+/**
  * FormField - Campo individual do formulario
  */
 export interface FormField {
@@ -64,24 +93,63 @@ export interface FormField {
     options?: FormFieldOption[];
     validation?: FormFieldValidation;
     conditionalLogic?: FormConditionalLogic;
+    /** Configuracao do campo quando type === FormFieldType.PHOTO. */
+    photoConfig?: PhotoFieldConfig;
+}
+/**
+ * Dados de contato no formulário público (2026-09-29). Ligado, a página pede
+ * nome, WhatsApp e e-mail (cada um obrigatório ou não) e a resposta fica com o
+ * contato (`FormSubmission.contactId`) — achado pelo telefone ou criado.
+ * Desligado, a resposta é anônima. Ligado exige WhatsApp OU e-mail
+ * obrigatório: sem nenhum dos dois não há como garantir o contato.
+ */
+export interface FormContactDataSettings {
+    enabled: boolean;
+    requireName: boolean;
+    requirePhone: boolean;
+    requireEmail: boolean;
+}
+/** Formulário novo nasce pedindo nome e WhatsApp; e-mail opcional. */
+export declare const DEFAULT_FORM_CONTACT_DATA: FormContactDataSettings;
+/**
+ * E-mail de confirmação para quem respondeu no link público (2026-09-30). Sai
+ * pelo canal de e-mail da empresa (`channelId`, provider `email-resend`) para o
+ * e-mail digitado no bloco "Seus dados" — sem e-mail, não sai. Assunto e texto
+ * aceitam as variáveis de `FORM_CONFIRMATION_EMAIL_VARIABLES`.
+ */
+export interface FormConfirmationEmailSettings {
+    enabled: boolean;
+    channelId?: string;
+    subject?: string;
+    body?: string;
+}
+/** Variáveis do e-mail de confirmação — `{{nome}}` etc.; `respostas` vira a lista pergunta/resposta. */
+export declare const FORM_CONFIRMATION_EMAIL_VARIABLES: readonly ["nome", "email", "telefone", "formulario", "respostas"];
+/**
+ * Aviso às pessoas escolhidas quando chega resposta (2026-09-30), de qualquer
+ * origem (link público, automação, captura, aba do lead). Chega no sino e no
+ * celular mesmo sem a pessoa ter ligado o tipo nas preferências (decisão do dono).
+ */
+export interface FormResponseNotificationSettings {
+    enabled: boolean;
+    userIds: string[];
 }
 /**
  * FormSettings - Configuracoes de comportamento do formulario
  */
 export interface FormSettings {
+    /** Ausente = formulário anterior a 2026-09-29, anônimo. */
+    contactData?: FormContactDataSettings;
+    /**
+     * Falso = a mesma pessoa (mesmo contato) não envia de novo pelo link
+     * público. Só vale com os dados de contato ligados (é por eles que ela é
+     * reconhecida). Padrão: true.
+     */
     allowMultipleResponses: boolean;
+    /** Barra "3 de 7 respondidas" no topo da página pública. */
     showProgressBar: boolean;
-    shuffleFields: boolean;
-    confirmationEmail?: {
-        enabled: boolean;
-        emailFieldId?: string;
-        subject?: string;
-        body?: string;
-    };
-    notifications?: {
-        enabled: boolean;
-        userIds: string[];
-    };
+    confirmationEmail?: FormConfirmationEmailSettings;
+    notifications?: FormResponseNotificationSettings;
 }
 /**
  * FormStyling - Personalizacao visual do formulario publico
@@ -108,17 +176,32 @@ export interface Form extends TenantAwareDocument {
     name: string;
     description?: string;
     slug: string;
+    type: FormType;
     status: FormStatus;
     fields: FormField[];
     settings: FormSettings;
     styling: FormStyling;
+    checklistSettings?: ChecklistSettings;
     thankYouMessage?: string;
     thankYouRedirectUrl?: string;
     maxResponses?: number;
     expiresAt?: Date;
     responsesCount: number;
     viewsCount: number;
-    createdBy: string;
+    /**
+     * Quem criou o formulário. OPCIONAL desde 2026-08-30.
+     *
+     * Era declarado obrigatório e NENHUM caminho gravava; o mapper usava
+     * `toIdRequired`, que devolve `''` quando o campo não existe — a API
+     * respondia string vazia como se fosse um id. Mentir no tipo foi o que
+     * produziu o `""`.
+     */
+    createdBy?: string;
+    /**
+     * De que coleção é o id em `createdBy`. Ver `CreatorStamp` em `common.ts`.
+     * Ausente = registro anterior a 2026-08-30 (a informação não existia).
+     */
+    createdByType?: ActorType;
 }
 /**
  * FormResponse - Response type sem _id
@@ -138,9 +221,11 @@ export interface CreateFormRequest {
     name: string;
     description?: string;
     slug?: string;
+    type?: FormType;
     fields: FormField[];
     settings?: Partial<FormSettings>;
     styling?: Partial<FormStyling>;
+    checklistSettings?: ChecklistSettings;
     thankYouMessage?: string;
     thankYouRedirectUrl?: string;
     maxResponses?: number;
@@ -153,10 +238,12 @@ export interface UpdateFormRequest {
     name?: string;
     description?: string;
     slug?: string;
+    type?: FormType;
     status?: FormStatus;
     fields?: FormField[];
     settings?: Partial<FormSettings>;
     styling?: Partial<FormStyling>;
+    checklistSettings?: ChecklistSettings;
     thankYouMessage?: string;
     thankYouRedirectUrl?: string;
     maxResponses?: number | null;
@@ -168,6 +255,13 @@ export interface UpdateFormRequest {
 export interface FormQuery extends PaginationQuery {
     status?: FormStatus;
     search?: string;
+    /**
+     * Separa as duas listagens que compartilham a collection: Formulários
+     * (`'form'`) e Modelos de checklist (`'checklist'`). O backend já aceitava o
+     * filtro; sem o campo tipado aqui, o frontend precisava de um workaround
+     * local para mandá-lo.
+     */
+    type?: FormType;
 }
 /**
  * FormAnswer - Resposta individual de um campo
@@ -190,18 +284,42 @@ export interface FormSubmissionMetadata {
 /**
  * FormSubmission - Documento de resposta individual
  */
+/**
+ * De onde veio a resposta (2026-09-28). O relatório do formulário junta as
+ * respostas do link público (`form-submissions`) com as gravadas num lead
+ * (`checklists`): captura por QR, automação ("Salvar formulário") e a aba
+ * Formulários do lead. Ausente = link público (respostas antigas).
+ */
+export type FormSubmissionSource = 'public_link' | 'automation' | 'lead_capture' | 'lead' | 'ticket';
 export interface FormSubmission extends TenantAwareDocument {
     formId: string;
     answers: FormAnswer[];
     metadata: FormSubmissionMetadata;
     submittedAt: Date;
     contactId?: string;
+    source?: FormSubmissionSource;
+    /** Lead da resposta, quando ela foi gravada num lead. */
+    leadId?: string;
+    /** Ticket da resposta, quando ela foi gravada num ticket. */
+    ticketId?: string;
+}
+/**
+ * Quem respondeu (2026-09-29) — montado na LEITURA a partir do `contactId` da
+ * resposta. Sem contato (link público anônimo, resposta anterior a
+ * 29/09/2026) não há `respondent`.
+ */
+export interface FormRespondent {
+    name?: string;
+    /** Só dígitos, com DDI (ex.: 554791236370). Nunca o LID. */
+    phone?: string;
+    email?: string;
 }
 /**
  * FormSubmissionResponse - Response type sem _id
  */
 export interface FormSubmissionResponse extends Omit<FormSubmission, '_id'> {
     id: string;
+    respondent?: FormRespondent;
 }
 /**
  * FormSubmissionListResponse
@@ -217,6 +335,15 @@ export interface SubmitFormRequest {
         value: string | string[] | number | boolean | null;
     }[];
     metadata?: Partial<FormSubmissionMetadata>;
+    /** Dados de contato — só quando o formulário pede (`settings.contactData`). */
+    contact?: FormSubmissionContact;
+}
+/** O que a pessoa digitou no bloco de contato da página pública. */
+export interface FormSubmissionContact {
+    name?: string;
+    /** Com DDI (ex.: +5547991236370). */
+    phone?: string;
+    email?: string;
 }
 /**
  * FormSubmissionQuery
@@ -257,6 +384,12 @@ export interface FormResponsesByDate {
 }
 /**
  * FormStats - Estatisticas completas do formulario
+ *
+ * Com período (`FormStatsQuery.startDate`, 2026-09-30): total, hoje, tempo
+ * médio, estatística por campo e respostas por dia valem só para o período, e
+ * `responsesByDate` traz TODOS os dias corridos dele (zero nos dias sem
+ * resposta). `completionRate` e `viewsCount` são sempre desde o início — as
+ * visualizações não têm data.
  */
 export interface FormStats {
     totalResponses: number;
@@ -266,6 +399,15 @@ export interface FormStats {
     viewsCount: number;
     fieldStats: FormFieldStats[];
     responsesByDate: FormResponsesByDate[];
+}
+/** Filtro de período do relatório do formulário (`GET /forms/:id/stats`). */
+export interface FormStatsQuery {
+    /** Início do período (ISO). Sem ele: tudo, e o gráfico mostra os últimos 30 dias com resposta. */
+    startDate?: string;
+    /** Fim do período (ISO). Padrão: agora. */
+    endDate?: string;
+    /** Fuso para contar os dias (IANA, ex.: America/Sao_Paulo). Padrão: UTC. */
+    timezone?: string;
 }
 /**
  * FormPublicData - Dados retornados na rota publica (sem dados sensiveis)
@@ -277,7 +419,8 @@ export interface FormPublicData {
     fields: FormField[];
     settings: {
         showProgressBar: boolean;
-        shuffleFields: boolean;
+        /** Presente só quando o formulário pede os dados de contato. */
+        contactData?: FormContactDataSettings;
     };
     styling: FormStyling;
     thankYouMessage?: string;

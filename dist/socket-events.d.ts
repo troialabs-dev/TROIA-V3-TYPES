@@ -3,6 +3,12 @@
  *
  * Prevents event name mismatches and ensures type safety for socket events
  */
+import type { SoundKey } from './notifications';
+import type { ChannelDisconnectInfo } from './channels';
+import type { ChannelSyncStatus, ChannelActivityType } from './channel-dashboard';
+import type { LeadCaptureSession } from './lead-capture';
+import type { CallResponse } from './calls';
+import type { InternalAgentRunStartedEvent, InternalAgentRunDeltaEvent, InternalAgentRunStepEvent, InternalAgentRunFinishedEvent, InternalAgentSessionUpdatedEvent, InternalAgentSessionDeletedEvent, InternalAgentConfirmationUpdatedEvent, InternalAgentSpeechChunkEvent, InternalAgentSpeechEndEvent, InternalAgentTaskUpdatedEvent, InternalAgentDelegationUpdatedEvent, InternalAgentTaskDeletedEvent, InternalAgentVoiceLiveTranscriptEvent, InternalAgentVoiceLiveEndedEvent } from './internal-agents';
 export declare const SOCKET_EVENTS: {
     readonly CONVERSATION_MESSAGE: "conversation:message";
     readonly CONVERSATION_UPDATED: "conversation:updated";
@@ -11,13 +17,24 @@ export declare const SOCKET_EVENTS: {
     readonly CONVERSATION_UNREAD_RESET: "conversation:unread-reset";
     readonly CONVERSATION_ERROR: "conversation:error";
     readonly UNREAD_COUNT_UPDATE: "unread-count:update";
+    readonly CONVERSATION_MESSAGE_NOTIFY: "conversation:message:notify";
     readonly MESSAGE_STATUS: "message:status";
     readonly MESSAGE_DELIVERED: "message:delivered";
     readonly MESSAGE_READ: "message:read";
     readonly MESSAGE_DELETED: "message:deleted";
+    readonly MESSAGE_REACTION: "message:reaction";
+    readonly MESSAGE_EDITED: "message:edited";
+    readonly MESSAGE_TRANSCRIBED: "message:transcribed";
     readonly CHANNEL_QR: "channel:qr";
     readonly CHANNEL_CONNECTED: "channel:connected";
     readonly CHANNEL_DISCONNECTED: "channel:disconnected";
+    readonly CHANNEL_ACCOUNT_UPDATED: "channel:account-updated";
+    readonly CHANNEL_SYNC_STARTED: "channel:sync-started";
+    readonly CHANNEL_SYNC_COMPLETED: "channel:sync-completed";
+    readonly CHANNEL_SYNC_ERROR: "channel:sync-error";
+    readonly CHANNEL_MEDIA_PUBLISHED: "channel:media-published";
+    readonly CHANNEL_COMMENT_RECEIVED: "channel:comment-received";
+    readonly CHANNEL_ACTIVITY_RECEIVED: "channel:activity-received";
     readonly USER_TYPING: "user:typing";
     readonly USER_ONLINE: "user:online";
     readonly USER_OFFLINE: "user:offline";
@@ -36,11 +53,16 @@ export declare const SOCKET_EVENTS: {
     readonly DATABASE_SYNC_FAILED: "database:sync-failed";
     readonly NOTIFICATION_NEW: "notification:new";
     readonly NOTIFICATION_READ: "notification:read";
+    readonly NOTIFICATION_SOUND: "notification:sound";
     readonly TEMPLATE_STATUS_UPDATED: "template:status-updated";
     readonly AI_AGENT_EXECUTED: "ai:agent:executed";
     readonly CAMPAIGN_MESSAGE_STATUS: "campaign:message-status";
     readonly CAMPAIGN_PROGRESS: "campaign:progress";
     readonly CAMPAIGN_COMPLETED: "campaign:completed";
+    readonly AUDIENCE_IMPORT_STARTED: "audience:import-started";
+    readonly AUDIENCE_IMPORT_PROGRESS: "audience:import-progress";
+    readonly AUDIENCE_IMPORT_COMPLETED: "audience:import-completed";
+    readonly AUDIENCE_IMPORT_FAILED: "audience:import-failed";
     readonly TEAM_MESSAGE: "team:message";
     readonly TEAM_MESSAGE_READ: "team:message:read";
     readonly TEAM_TYPING: "team:typing";
@@ -48,6 +70,39 @@ export declare const SOCKET_EVENTS: {
     readonly TEAM_USER_OFFLINE: "team:user:offline";
     readonly TEAM_UNREAD_COUNT: "team:unread-count";
     readonly TEAM_HEARTBEAT: "team:heartbeat";
+    readonly CREDIT_PAYMENT_CONFIRMED: "credit:payment:confirmed";
+    readonly CREDIT_PACK_SETTLED: "credit:pack-settled";
+    readonly HISTORY_IMPORT_QR: "history-import:qr";
+    readonly HISTORY_IMPORT_STATUS: "history-import:status";
+    readonly HISTORY_IMPORT_PROGRESS: "history-import:progress";
+    readonly HISTORY_IMPORT_COMPLETED: "history-import:completed";
+    readonly HISTORY_IMPORT_FAILED: "history-import:failed";
+    readonly LEAD_CAPTURE_SESSION_UPDATED: "lead-capture:session-updated";
+    readonly CALL_RINGING: "call:ringing";
+    readonly CALL_UPDATED: "call:updated";
+    readonly CALL_RING_STOPPED: "call:ring_stopped";
+    readonly INTERNAL_AGENT_RUN_STARTED: "internal-agent:run-started";
+    readonly INTERNAL_AGENT_RUN_DELTA: "internal-agent:run-delta";
+    readonly INTERNAL_AGENT_RUN_STEP: "internal-agent:run-step";
+    readonly INTERNAL_AGENT_RUN_FINISHED: "internal-agent:run-finished";
+    readonly INTERNAL_AGENT_SESSION_UPDATED: "internal-agent:session-updated";
+    readonly INTERNAL_AGENT_SESSION_DELETED: "internal-agent:session-deleted";
+    readonly INTERNAL_AGENT_CONFIRMATION_UPDATED: "internal-agent:confirmation-updated";
+    readonly INTERNAL_AGENT_SPEECH_CHUNK: "internal-agent:speech-chunk";
+    readonly INTERNAL_AGENT_SPEECH_END: "internal-agent:speech-end";
+    readonly INTERNAL_AGENT_TASK_UPDATED: "internal-agent:task-updated";
+    readonly INTERNAL_AGENT_TASK_DELETED: "internal-agent:task-deleted";
+    readonly INTERNAL_AGENT_DELEGATION_UPDATED: "internal-agent:delegation-updated";
+    readonly INTERNAL_AGENT_VOICE_LIVE_ATTACH: "internal-agent:voice-live:attach";
+    readonly INTERNAL_AGENT_VOICE_LIVE_PRESS: "internal-agent:voice-live:press";
+    /** Pedaço de áudio (binário, PCM 16 bits mono 24 kHz), sem ack. */
+    readonly INTERNAL_AGENT_VOICE_LIVE_AUDIO: "internal-agent:voice-live:audio";
+    readonly INTERNAL_AGENT_VOICE_LIVE_RELEASE: "internal-agent:voice-live:release";
+    readonly INTERNAL_AGENT_VOICE_LIVE_CANCEL: "internal-agent:voice-live:cancel";
+    readonly INTERNAL_AGENT_VOICE_LIVE_INTERRUPT: "internal-agent:voice-live:interrupt";
+    readonly INTERNAL_AGENT_VOICE_LIVE_END: "internal-agent:voice-live:end";
+    readonly INTERNAL_AGENT_VOICE_LIVE_TRANSCRIPT: "internal-agent:voice-live:transcript";
+    readonly INTERNAL_AGENT_VOICE_LIVE_ENDED: "internal-agent:voice-live:ended";
 };
 export type SocketEventName = typeof SOCKET_EVENTS[keyof typeof SOCKET_EVENTS];
 /**
@@ -96,6 +151,45 @@ export interface ConversationMessageEvent {
         emoji: string;
         targetMessageId: string;
     };
+    isForwarded?: boolean;
+    forwardedFromMessageId?: string;
+    conversationStatus?: 'waiting' | 'active' | 'closed';
+    conversationAssigneeId?: string;
+}
+/**
+ * Payload do evento `CONVERSATION_MESSAGE_NOTIFY` — user-specific.
+ *
+ * Emitido pelo backend APENAS nos rooms `user:{userId}` dos destinatários
+ * elegíveis (não-mutados). Frontend: presença do evento é permissão pra
+ * tocar toast+som — sem lookup de cache, sem check de mute.
+ *
+ * Carrega mínimo necessário pra:
+ *   - identificar conv (conversationId)
+ *   - escolher som (conversationStatus → active=message.mp3, outros=queue.wav)
+ *   - logs/debug (direction sempre 'inbound' nesse evento)
+ */
+export interface ConversationMessageNotifyEvent {
+    conversationId: string;
+    direction: 'inbound';
+    conversationStatus: 'waiting' | 'active' | 'closed';
+    conversationAssigneeId?: string;
+    contactId?: string;
+    groupId?: string;
+}
+/**
+ * Payload do evento `NOTIFICATION_SOUND` — user-specific.
+ *
+ * Minimalista: o backend resolve a `soundKey` via `resolveSoundKey` (mapping
+ * notificationType → SoundKey) ANTES do dispatch. O frontend só executa via
+ * mapping `playSoundByKey`. Sem `notificationId`, `notificationType` ou
+ * `data` — observabilidade vive no audit `notification.deliveryStatus[]` no
+ * Mongo, não no payload do socket.
+ *
+ * Adicionar som novo: estender `SoundKey` em `notifications.ts` +
+ * `resolveSoundKey` (backend) + `players` (frontend).
+ */
+export interface SoundNotificationEvent {
+    soundKey: SoundKey;
 }
 /**
  * Conversation Updated Event
@@ -127,6 +221,8 @@ export interface MessageStatusEvent {
     providerMessageId?: string;
     conversationId?: string;
     status: 'sent' | 'delivered' | 'read' | 'failed';
+    failedReason?: string;
+    failedCode?: number;
     timestamp: Date;
 }
 /**
@@ -146,6 +242,61 @@ export interface MessageReadEvent {
     readAt: string;
 }
 /**
+ * Message Reaction Event
+ * Fired when a reaction is added or removed on a message (via webhook or UI)
+ */
+export interface MessageReactionEvent {
+    conversationId: string;
+    messageId: string;
+    reaction: {
+        emoji: string;
+        userId?: string;
+        userName?: string;
+        remoteJid?: string;
+        contactName?: string;
+        createdAt: string;
+    };
+    action: 'add' | 'remove';
+}
+/**
+ * Message Edited Event
+ * Emitido quando uma mensagem é editada (inbound via webhook ou outbound via UI).
+ * Frontend deve atualizar content/plainText e marcar visualmente como editada.
+ */
+export interface MessageEditedEvent {
+    conversationId: string;
+    messageId: string;
+    newContent: unknown;
+    newPlainText: string;
+    editedAt: string;
+    source: 'webhook' | 'ui';
+}
+/**
+ * Message Transcribed Event
+ * Emitido quando a transcrição STT de um áudio/vídeo é gerada sob demanda e
+ * salva no plainText da mensagem. Frontend deve atualizar apenas o plainText
+ * (NÃO marca a mensagem como editada).
+ */
+export interface MessageTranscribedEvent {
+    conversationId: string;
+    messageId: string;
+    plainText: string;
+}
+/**
+ * Message Deleted Event
+ * Emitido quando uma mensagem é soft-deleted.
+ * - source='ui': usuário TROIA clicou "Apagar" na interface (com ou sem revoke no WhatsApp)
+ * - source='webhook': cliente revogou a mensagem no WhatsApp (chega via webhook)
+ * Frontend deve remover a mensagem do cache local.
+ */
+export interface MessageDeletedEvent {
+    conversationId: string;
+    messageId: string;
+    deletedAt: string;
+    source: 'webhook' | 'ui';
+    deleteForEveryone?: boolean;
+}
+/**
  * Channel QR Code Event
  */
 export interface ChannelQREvent {
@@ -160,6 +311,95 @@ export interface ChannelConnectedEvent {
     instanceKey: string;
     channelId: string;
     connectedAt: string;
+}
+/**
+ * Channel Sync Status Event
+ * Emitido pelo motor de sync do Dashboard de Canal ao iniciar/concluir/falhar
+ * uma sincronização de perfil/métricas — frontend atualiza o estado em tempo real.
+ */
+export interface ChannelSyncStatusEvent {
+    channelId: string;
+    syncStatus: ChannelSyncStatus;
+    trigger?: string;
+    error?: string;
+}
+/**
+ * Channel Media Published Event
+ * Emitido quando uma publicação agendada/rascunho é publicada com sucesso no provider
+ * (Dashboard de Canal — F3) — frontend atualiza a fila e o feed.
+ */
+export interface ChannelMediaPublishedEvent {
+    channelId: string;
+    mediaId: string;
+    providerMediaId?: string;
+    permalink?: string;
+    mediaType: string;
+}
+/**
+ * Channel Comment Received Event
+ * Emitido quando um comentário novo (webhook Instagram) é persistido — frontend
+ * atualiza a moderação em tempo real (Dashboard de Canal — F4).
+ */
+export interface ChannelCommentReceivedEvent {
+    channelId: string;
+    mediaId: string;
+    commentId: string;
+    text: string;
+    authorUsername: string;
+}
+/**
+ * Channel Activity Received Event
+ * Emitido quando uma atividade nova é materializada na timeline do canal
+ * (comment / mention / follower_delta) — frontend (F5b) faz nudge de realtime.
+ */
+export interface ChannelActivityReceivedEvent {
+    channelId: string;
+    activityId: string;
+    activityType: ChannelActivityType;
+    occurredAt: string;
+}
+/**
+ * Channel Account Updated Event
+ * Emitido quando o provider envia informações atualizadas da conta conectada
+ * (nome, foto, plataforma, etc.) — frontend atualiza o card em tempo real.
+ */
+export interface ChannelAccountUpdatedEvent {
+    channelId: string;
+    identifier: string;
+    accountInfo: {
+        pushName?: string;
+        verifiedName?: string;
+        businessName?: string;
+        platform?: string;
+        profilePictureUrl?: string;
+        hasProfilePicture?: boolean;
+        coverPhotoUrl?: string;
+        status?: string;
+        description?: string;
+        email?: string;
+        address?: string;
+        websites?: string[];
+        category?: string;
+        categories?: string[];
+        businessHours?: Array<{
+            dayOfWeek: string;
+            mode: string;
+            openTime?: number;
+            closeTime?: number;
+        }>;
+        timezone?: string;
+        updatedAt: string;
+    };
+}
+/**
+ * Channel Disconnected Event
+ * Emitido quando um canal perde a conexão via provider oficial, gateway ou health check.
+ * Frontend deve atualizar o status do canal em tempo real e exibir o motivo.
+ */
+export interface ChannelDisconnectedEvent {
+    channelId: string;
+    status: 'pending' | 'error';
+    disconnectInfo: ChannelDisconnectInfo;
 }
 /**
  * User Typing Event
@@ -371,7 +611,7 @@ export interface CampaignMessageStatusEvent {
     campaignId: string;
     messageId: string;
     providerMessageId?: string;
-    recipientPhone: string;
+    recipientIdentifier: string;
     recipientName?: string;
     status: 'sent' | 'delivered' | 'read' | 'failed';
     previousStatus?: string;
@@ -479,8 +719,54 @@ export interface CampaignCompletedEvent {
     startedAt: string;
     completedAt: string;
 }
+/**
+ * Credit Pack Settled Event
+ * Server-to-Client: a credit pack or an auto-recharge was paid and its credits delivered
+ */
+export interface CreditPackSettledEvent {
+    companyId: string;
+    chargeId: string;
+    kind: 'credit_pack' | 'auto_recharge';
+    credits: number;
+}
+/**
+ * Credit Payment Confirmed Event
+ * Server-to-Client: PIX payment confirmed via Asaas webhook
+ */
+export interface CreditPaymentConfirmedEvent {
+    companyId: string;
+    planName: string;
+    creditsPerCycle: number;
+    paymentId: string;
+    status: 'active';
+    /** Só quando o pagamento foi um boleto; ausente = PIX. */
+    method?: 'boleto';
+}
+/**
+ * Payload do evento `LEAD_CAPTURE_SESSION_UPDATED` — user-specific.
+ * Carrega a sessão inteira (já é o que a modal renderiza); a modal/dashboard
+ * invalidam `['lead-capture-session', uuid]` e `['seller-dashboard']`.
+ */
+export interface LeadCaptureSessionUpdatedPayload {
+    session: LeadCaptureSession;
+}
+/** `CALL_RINGING` — a call started ringing on a channel the user attends. */
+export interface CallRingingEvent {
+    call: CallResponse;
+    contactName?: string;
+}
+/** `CALL_UPDATED` — any state change of a call. */
+export interface CallUpdatedEvent {
+    call: CallResponse;
+}
+/** `CALL_RING_STOPPED` — stop ringing for everyone else (answered/ended). */
+export interface CallRingStoppedEvent {
+    callId: string;
+    answeredByName?: string;
+}
 export interface SocketEventMap {
     [SOCKET_EVENTS.CONVERSATION_MESSAGE]: ConversationMessageEvent;
+    [SOCKET_EVENTS.CONVERSATION_MESSAGE_NOTIFY]: ConversationMessageNotifyEvent;
     [SOCKET_EVENTS.CONVERSATION_UPDATED]: ConversationUpdatedEvent;
     [SOCKET_EVENTS.CONVERSATION_DELETED]: ConversationDeletedEvent;
     [SOCKET_EVENTS.CONVERSATION_OPEN]: ConversationOpenEvent;
@@ -490,8 +776,20 @@ export interface SocketEventMap {
     [SOCKET_EVENTS.MESSAGE_STATUS]: MessageStatusEvent;
     [SOCKET_EVENTS.MESSAGE_DELIVERED]: MessageDeliveredEvent;
     [SOCKET_EVENTS.MESSAGE_READ]: MessageReadEvent;
+    [SOCKET_EVENTS.MESSAGE_REACTION]: MessageReactionEvent;
+    [SOCKET_EVENTS.MESSAGE_EDITED]: MessageEditedEvent;
+    [SOCKET_EVENTS.MESSAGE_TRANSCRIBED]: MessageTranscribedEvent;
+    [SOCKET_EVENTS.MESSAGE_DELETED]: MessageDeletedEvent;
     [SOCKET_EVENTS.CHANNEL_QR]: ChannelQREvent;
     [SOCKET_EVENTS.CHANNEL_CONNECTED]: ChannelConnectedEvent;
+    [SOCKET_EVENTS.CHANNEL_DISCONNECTED]: ChannelDisconnectedEvent;
+    [SOCKET_EVENTS.CHANNEL_ACCOUNT_UPDATED]: ChannelAccountUpdatedEvent;
+    [SOCKET_EVENTS.CHANNEL_SYNC_STARTED]: ChannelSyncStatusEvent;
+    [SOCKET_EVENTS.CHANNEL_SYNC_COMPLETED]: ChannelSyncStatusEvent;
+    [SOCKET_EVENTS.CHANNEL_SYNC_ERROR]: ChannelSyncStatusEvent;
+    [SOCKET_EVENTS.CHANNEL_MEDIA_PUBLISHED]: ChannelMediaPublishedEvent;
+    [SOCKET_EVENTS.CHANNEL_COMMENT_RECEIVED]: ChannelCommentReceivedEvent;
+    [SOCKET_EVENTS.CHANNEL_ACTIVITY_RECEIVED]: ChannelActivityReceivedEvent;
     [SOCKET_EVENTS.USER_TYPING]: UserTypingEvent;
     [SOCKET_EVENTS.ASSIGNMENT_CREATED]: AssignmentCreatedEvent;
     [SOCKET_EVENTS.ASSIGNMENT_UPDATED]: AssignmentUpdatedEvent;
@@ -516,6 +814,27 @@ export interface SocketEventMap {
     [SOCKET_EVENTS.TEAM_USER_ONLINE]: TeamUserOnlineEvent;
     [SOCKET_EVENTS.TEAM_USER_OFFLINE]: TeamUserOfflineEvent;
     [SOCKET_EVENTS.TEAM_UNREAD_COUNT]: TeamUnreadCountEvent;
+    [SOCKET_EVENTS.CREDIT_PAYMENT_CONFIRMED]: CreditPaymentConfirmedEvent;
+    [SOCKET_EVENTS.CREDIT_PACK_SETTLED]: CreditPackSettledEvent;
+    [SOCKET_EVENTS.NOTIFICATION_SOUND]: SoundNotificationEvent;
+    [SOCKET_EVENTS.LEAD_CAPTURE_SESSION_UPDATED]: LeadCaptureSessionUpdatedPayload;
+    [SOCKET_EVENTS.CALL_RINGING]: CallRingingEvent;
+    [SOCKET_EVENTS.CALL_UPDATED]: CallUpdatedEvent;
+    [SOCKET_EVENTS.CALL_RING_STOPPED]: CallRingStoppedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_RUN_STARTED]: InternalAgentRunStartedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_RUN_DELTA]: InternalAgentRunDeltaEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_RUN_STEP]: InternalAgentRunStepEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_RUN_FINISHED]: InternalAgentRunFinishedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_SESSION_UPDATED]: InternalAgentSessionUpdatedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_SESSION_DELETED]: InternalAgentSessionDeletedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_CONFIRMATION_UPDATED]: InternalAgentConfirmationUpdatedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_SPEECH_CHUNK]: InternalAgentSpeechChunkEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_SPEECH_END]: InternalAgentSpeechEndEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_TASK_UPDATED]: InternalAgentTaskUpdatedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_TASK_DELETED]: InternalAgentTaskDeletedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_DELEGATION_UPDATED]: InternalAgentDelegationUpdatedEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_VOICE_LIVE_TRANSCRIPT]: InternalAgentVoiceLiveTranscriptEvent;
+    [SOCKET_EVENTS.INTERNAL_AGENT_VOICE_LIVE_ENDED]: InternalAgentVoiceLiveEndedEvent;
 }
 export declare const SOCKET_ROOMS: {
     /**

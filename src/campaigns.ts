@@ -11,12 +11,123 @@ export interface Campaign extends TenantAwareDocument {
   audienceType: AudienceType;      // leads, customers, groups, manual
   audienceFilter?: AudienceFilter; // Filtros de seleção
   recipientIds?: string[];         // IDs manuais (se audienceType = manual)
+  audienceId?: string;             // NOVO — usado quando audienceType === CUSTOM_AUDIENCE
   variableMapping: VariableMapping; // Mapeia variáveis do template
   schedulingType: SchedulingType;  // immediate, scheduled, recurring
   scheduledFor?: string;           // Data/hora agendada (ISO string)
   recurringConfig?: RecurringConfig; // Config de recorrência
   status: CampaignStatus;
   stats: CampaignStats;
+  /** Preenchido quando a campanha se pausa sozinha; limpo ao retomar. */
+  autoPause?: CampaignAutoPauseInfo;
+  /**
+   * Vincular respostas (2026-11-05). Ausente ou `enabled: false` = comportamento
+   * de antes: nenhum envio grava `replyLink` e a resposta segue a distribuição
+   * normal do canal. Só pode mudar com a campanha em `draft`/`scheduled`.
+   */
+  replyLink?: CampaignReplyLinkConfig;
+}
+
+/** Prazo, em dias a partir do envio, em que a resposta do cliente fica vinculada à campanha. */
+export const CAMPAIGN_REPLY_WINDOW_DAYS = 7;
+
+/**
+ * Interruptor "vincular respostas" da campanha. `userIds` são os usuários do
+ * rodízio ("dividir entre"): recebem quem não tem dono de lead nem responsável
+ * na lista do público.
+ */
+export interface CampaignReplyLinkConfig {
+  enabled: boolean;
+  userIds: string[];
+}
+
+/**
+ * De qual passo da ordem veio o responsável da resposta:
+ * dono do lead → responsável na lista do público → rodízio no envio → rodízio na resposta.
+ */
+export type CampaignReplyStep = 'lead_owner' | 'audience_owner' | 'send_rotation' | 'reply_rotation';
+
+/**
+ * Vínculo de UM envio com a resposta do cliente. Gravado só quando a campanha
+ * tem o interruptor ligado. Guarda TODOS os candidatos (não só o primeiro),
+ * para o "próximo da ordem" funcionar na hora da resposta.
+ */
+export interface CampaignMessageReplyLink {
+  /** Canal da campanha — a resposta só conta se vier por ele. */
+  channelId: string;
+  contactId?: string;
+  /** Chave de comparação: `phoneDedupeKey` do telefone ou e-mail em minúsculas. */
+  recipientKey: string;
+  leadOwnerId?: string;
+  leadId?: string;
+  audienceOwnerId?: string;
+  rotationUserId?: string;
+  /** Responsável esperado no envio; trocado pelo responsável real quando o cliente responde. */
+  ownerId?: string;
+  ownerStep?: CampaignReplyStep;
+  /** Texto como foi enviado; é o que entra na conversa quando o cliente responde. */
+  renderedText?: string;
+  /** Fim do prazo (envio + 7 dias), ISO. */
+  expiresAt?: string;
+  /** Quando o cliente respondeu (ISO). Presente = vínculo já usado. */
+  repliedAt?: string;
+  conversationId?: string;
+}
+
+/**
+ * Pausa automática (2026-08-27): uma campanha em andamento vira `paused`
+ * sozinha quando o canal que ela usa não está utilizável — desconectado, ou
+ * excluído no meio do disparo.
+ *
+ * Existe porque em 26–27/08/2026 duas campanhas queimaram 105 tentativas de
+ * envio contra canais fora do ar (um nunca conectou, o outro foi excluído
+ * depois do início) e ficaram travadas em "em andamento", com 86 mensagens
+ * paradas — o dono via "rodando" e nada era entregue.
+ *
+ * `rate_limit_horizon` (31/08/2026): o teto de 30 dias de reserva do relógio
+ * de disparo (`RateLimitHorizonError`) NÃO é passageiro como as falhas de
+ * Redis — só some se o dono aumentar a velocidade do canal ou dividir a
+ * campanha. Sem pausar com esse motivo, a campanha ficava piscando
+ * `in_progress`/`scheduled` a cada minuto pra sempre, sem nenhum aviso.
+ *
+ * `insufficient_credits` (31/08/2026, rodada 3): a falta de crédito durante o
+ * disparo (`CampaignHandler.pauseCampaignForInsufficientCredits`) já pausava
+ * a campanha, mas só gravava `stats.pauseReason` — campo write-only, sem tipo
+ * de resposta e sem nenhum leitor. O dono via "pausada" e mais nada; foi o
+ * primeiro elo do incidente de 31/08/2026 (a madrugada inteira sem saber por
+ * quê). Passa a usar o mesmo mecanismo de `autoPause`.
+ */
+export const CAMPAIGN_AUTO_PAUSE_REASONS = ['channel_disconnected', 'channel_missing', 'rate_limit_horizon', 'insufficient_credits'] as const;
+export type CampaignAutoPauseReason = (typeof CAMPAIGN_AUTO_PAUSE_REASONS)[number];
+
+export interface CampaignAutoPauseDetails {
+  channelId?: string;
+  channelName?: string;
+  /** Erro do provider que motivou a pausa (ex.: 409 instância desconectada). */
+  providerError?: string;
+  /** Mensagem da campanha em que a falha apareceu — âncora para investigar. */
+  campaignMessageId?: string;
+  /** `rate_limit_horizon`: quantos horários a reserva tentou pedir de uma vez. */
+  requestedSlots?: number;
+  /** `rate_limit_horizon`: quando o último envio cairia, no ritmo atual do canal (ISO). */
+  projectedLastSlot?: string;
+  /** `insufficient_credits`: quantas mensagens desta campanha ainda esperavam envio. */
+  pendingMessages?: number;
+  /** `insufficient_credits`: custo estimado (créditos) para cobrir `pendingMessages`. */
+  creditsNeeded?: number;
+}
+
+export interface CampaignAutoPauseInfo {
+  reason: CampaignAutoPauseReason;
+  at: Date;
+  details: CampaignAutoPauseDetails;
+}
+
+/** Forma na API (`at` em ISO). */
+export interface CampaignAutoPauseResponse {
+  reason: CampaignAutoPauseReason;
+  at: string;
+  details: CampaignAutoPauseDetails;
 }
 
 /**
@@ -36,20 +147,46 @@ export enum CampaignStatus {
  * Audience Type - Tipo de audiência da campanha
  */
 export enum AudienceType {
-  LEADS = 'leads',           // Leads collection (via contactId)
-  CONTACTS = 'contacts',     // Contacts collection
-  MANUAL = 'manual'          // Lista manual de IDs
+  LEADS = 'leads',                       // Leads collection (via contactId)
+  CONTACTS = 'contacts',                 // Contacts collection
+  CUSTOM_AUDIENCE = 'custom_audience'    // Audiences module (CSV imports)
 }
+
+/**
+ * Human-readable labels for AudienceType values.
+ * Single source of truth — consumed by the UI to render campaign metadata.
+ */
+export const AUDIENCE_TYPE_LABELS: Record<AudienceType, string> = {
+  [AudienceType.LEADS]: 'Leads',
+  [AudienceType.CONTACTS]: 'Contatos',
+  [AudienceType.CUSTOM_AUDIENCE]: 'Público personalizado',
+};
 
 /**
  * Audience Filter - Filtros para seleção de audiência
  */
 export interface AudienceFilter {
-  status?: string[];         // Filter by status
-  tags?: string[];          // Filter by tags
-  createdAfter?: string;    // Created after date (ISO string)
-  createdBefore?: string;   // Created before date (ISO string)
-  search?: string;          // Search by name/email/phone
+  // Shared
+  search?: string;
+  tags?: string[];
+  dateFrom?: string;
+  dateTo?: string;
+  // Leads-specific
+  priority?: string[];
+  businessStatus?: string[];
+  temperature?: string[];
+  qualifyStatus?: string[];
+  source?: string[];
+  medium?: string[];
+  channel?: string[];
+  origin?: string[];
+  type?: string[];
+  segment?: string[];
+  campaignName?: string[];
+  adsetName?: string[];
+  adName?: string[];
+  // Contacts-specific
+  channelType?: string[];
 }
 
 /**
@@ -78,6 +215,16 @@ export enum SchedulingType {
 }
 
 /**
+ * Human-readable labels for SchedulingType values.
+ * Single source of truth — consumed by the UI to render campaign metadata.
+ */
+export const SCHEDULING_TYPE_LABELS: Record<SchedulingType, string> = {
+  [SchedulingType.IMMEDIATE]: 'Imediato',
+  [SchedulingType.SCHEDULED]: 'Agendado',
+  [SchedulingType.RECURRING]: 'Recorrente',
+};
+
+/**
  * Recurring Config - Configuração de recorrência
  */
 export interface RecurringConfig {
@@ -99,15 +246,23 @@ export interface CampaignStats {
   messagesDelivered: number;
   messagesFailed: number;
   messagesRead: number;
+  /** Envios cuja resposta foi vinculada (interruptor "vincular respostas"). Ausente em campanhas antigas. */
+  messagesReplied?: number;
   startedAt?: string;      // ISO string
   completedAt?: string;    // ISO string
+  /** Quando a PRIMEIRA mensagem da campanha está agendada para sair. ISO string. */
+  firstDispatchAt?: string;
+  /** Quando a ÚLTIMA mensagem está agendada, no ritmo atual do canal. ISO string. */
+  estimatedCompletionAt?: string;
 }
 
 /**
  * Campaign Response - Response type sem _id
  */
-export interface CampaignResponse extends Omit<Campaign, '_id'> {
+export interface CampaignResponse extends Omit<Campaign, '_id' | 'autoPause'> {
   id: string;
+  /** `at` chega em ISO na API — mesmo padrão de `WorkflowResponse.autoPause`. */
+  autoPause?: CampaignAutoPauseResponse;
 }
 
 /**
@@ -126,10 +281,12 @@ export interface CreateCampaignRequest {
   audienceType: AudienceType;
   audienceFilter?: AudienceFilter;
   recipientIds?: string[];
+  audienceId?: string;             // NOVO — usado quando audienceType === CUSTOM_AUDIENCE
   variableMapping: VariableMapping;
   schedulingType: SchedulingType;
   scheduledFor?: string | null;    // ISO string, null for immediate
   recurringConfig?: RecurringConfig;
+  replyLink?: CampaignReplyLinkConfig;
 }
 
 /**
@@ -143,10 +300,13 @@ export interface UpdateCampaignRequest {
   audienceType?: AudienceType;
   audienceFilter?: AudienceFilter;
   recipientIds?: string[];
+  audienceId?: string;             // NOVO — usado quando audienceType === CUSTOM_AUDIENCE
   variableMapping?: VariableMapping;
   schedulingType?: SchedulingType;
   scheduledFor?: string | null;    // ISO string, null for immediate
   recurringConfig?: RecurringConfig;
+  /** Só aceito com a campanha em `draft`/`scheduled` (422 depois de iniciada). */
+  replyLink?: CampaignReplyLinkConfig;
   status?: CampaignStatus;
 }
 
@@ -173,6 +333,8 @@ export interface CampaignStatsResponse {
   deliveryRate: number;       // (messagesDelivered / messagesSent) * 100
   readRate: number;           // (messagesRead / messagesDelivered) * 100
   failureRate: number;        // (messagesFailed / messagesSent) * 100
+  messagesReplied: number;
+  replyRate: number;          // (messagesReplied / messagesSent) * 100
   startedAt?: string;
   completedAt?: string;
   duration?: number;          // ms
@@ -210,7 +372,7 @@ export enum CampaignMessageStatus {
 export interface CampaignMessage extends TenantAwareDocument {
   campaignId: string;               // Referência à campanha
   recipientId: string;              // ID do lead/contato ou número manual
-  recipientPhone: string;           // Número de telefone normalizado
+  recipientIdentifier: string;      // Identificador do destinatário (phone, email, etc.)
   recipientName?: string;           // Nome para variáveis
   recipientData?: Record<string, unknown>; // Dados extras para variáveis
   status: CampaignMessageStatus;
@@ -221,6 +383,8 @@ export interface CampaignMessage extends TenantAwareDocument {
   failedAt?: string;                // ISO string
   failureReason?: string;
   retryCount: number;
+  /** Vínculo com a resposta do cliente — só em campanha com "vincular respostas" ligado. */
+  replyLink?: CampaignMessageReplyLink;
 }
 
 /**
@@ -241,8 +405,10 @@ export interface CampaignMessageListResponse extends ListResponse<CampaignMessag
 export interface CampaignMessageQuery extends PaginationQuery {
   campaignId?: string;
   status?: CampaignMessageStatus | CampaignMessageStatus[];
-  recipientPhone?: string;
+  recipientIdentifier?: string;
   search?: string;
+  /** Filtra pelo responsável do envio (`replyLink.ownerId`). */
+  ownerId?: string;
 }
 
 /**
@@ -253,7 +419,7 @@ export interface CampaignMessageJobData {
   campaignId: string;
   channelId: string;
   templateId: string;
-  recipientPhone: string;
+  recipientIdentifier: string;
   recipientName?: string;
   variables: Record<string, string>;  // Variáveis já resolvidas
   appId: string;

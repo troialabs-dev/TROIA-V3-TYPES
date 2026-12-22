@@ -1,5 +1,7 @@
 // Activity Types - Sistema de atividades e logs do sistema
 
+import type { ActorType } from './common';
+
 export interface Activity {
   id: string;
   appId: string;
@@ -32,10 +34,14 @@ export interface Activity {
   description?: string;
   summary?: string; // Short description for lists
 
+  // Rich content (Plano A — editor rico da timeline de tickets)
+  contentFormat?: 'html' | 'text'; // ausente = legado texto puro (comportamento atual preservado)
+  attachments?: ActivityAttachment[];
+
   // Activity data and changes
-  beforeData?: Record<string, any>; // State before change
-  afterData?: Record<string, any>;  // State after change
-  metadata?: Record<string, any>;   // Additional activity data
+  beforeData?: Record<string, unknown>; // State before change
+  afterData?: Record<string, unknown>;  // State after change
+  metadata?: Record<string, unknown>;   // Additional activity data
 
   // Related entities
   relatedEntities?: RelatedEntity[];
@@ -52,6 +58,14 @@ export interface Activity {
   occurredAt: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// Anexo de activity (comentário/nota com editor rico — Plano A)
+export interface ActivityAttachment {
+  url: string;
+  filename: string;
+  size?: number;
+  mimeType?: string;
 }
 
 export type ActivityType =
@@ -79,7 +93,8 @@ export type ActivityCategory =
   | 'integration'
   | 'system'
   | 'workflow'
-  | 'report';
+  | 'report'
+  | 'checklist';
 
 export type EntityType =
   | 'contact'
@@ -94,16 +109,14 @@ export type EntityType =
   | 'plan'
   | 'integration'
   | 'workflow'
-  | 'report';
+  | 'report'
+  | 'checklist';
 
-export type ActorType =
-  | 'user'      // Human user
-  | 'system'    // System action
-  | 'bot'       // Bot action
-  | 'webhook'   // Webhook triggered
-  | 'cron'      // Scheduled task
-  | 'api'       // API call
-  | 'integration'; // External integration
+// `ActorType` mudou de casa em 2026-08-30 (foi para `common.ts`, ao lado de
+// `Auditable`) porque deixou de ser só de Atividades — o carimbo de autoria
+// das entidades usa o mesmo vocabulário. Re-exportado para não quebrar
+// importadores.
+export type { ActorType };
 
 export interface RelatedEntity {
   id: string;
@@ -125,9 +138,9 @@ export interface CreateActivityRequest {
   title: string;
   description?: string;
   summary?: string;
-  beforeData?: Record<string, any>;
-  afterData?: Record<string, any>;
-  metadata?: Record<string, any>;
+  beforeData?: Record<string, unknown>;
+  afterData?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
   relatedEntities?: RelatedEntity[];
   status?: 'completed' | 'in_progress' | 'failed' | 'cancelled' | 'pending';
   isVisible?: boolean;
@@ -141,8 +154,8 @@ export interface UpdateActivityRequest {
   description?: string;
   summary?: string;
   status?: 'completed' | 'in_progress' | 'failed' | 'cancelled' | 'pending';
-  afterData?: Record<string, any>;
-  metadata?: Record<string, any>;
+  afterData?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
   isVisible?: boolean;
   isInternal?: boolean;
   dueDate?: string; // When the activity should be completed
@@ -234,7 +247,7 @@ export interface ActivityNotificationRequest {
   recipientIds: string[];
   notificationType: 'email' | 'push' | 'sms' | 'webhook';
   template?: string;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
 }
 
 // Activity search
@@ -276,7 +289,7 @@ export interface ContactActivityData {
   contactId: string;
   contactName?: string;
   action: 'created' | 'updated' | 'deleted' | 'merged';
-  changes?: Record<string, any>;
+  changes?: Record<string, unknown>;
   actorId?: string;
 }
 
@@ -284,7 +297,7 @@ export interface LeadActivityData {
   leadId: string;
   leadName?: string;
   action: 'created' | 'updated' | 'deleted' | 'assigned' | 'converted' | 'lost';
-  changes?: Record<string, any>;
+  changes?: Record<string, unknown>;
   actorId?: string;
 }
 
@@ -292,7 +305,7 @@ export interface TicketActivityData {
   ticketId: string;
   ticketTitle?: string;
   action: 'created' | 'updated' | 'assigned' | 'resolved' | 'closed' | 'reopened';
-  changes?: Record<string, any>;
+  changes?: Record<string, unknown>;
   actorId?: string;
 }
 
@@ -300,7 +313,7 @@ export interface ConversationActivityData {
   conversationId: string;
   conversationSubject?: string;
   action: 'started' | 'assigned' | 'transferred' | 'closed' | 'reopened';
-  changes?: Record<string, any>;
+  changes?: Record<string, unknown>;
   actorId?: string;
 }
 
@@ -314,3 +327,21 @@ export interface MessageActivityData {
 
 // Import types
 import { PaginationQuery, ListResponse } from './common';
+
+// ============================================================================
+// Sales Activity Actions — usados pelo módulo `goals` (Phase 3 dashboards)
+// ============================================================================
+//
+// Constants padronizadas para registrar ações de vendas no módulo `activities`.
+// O dashboard comercial conta `Activity` documents filtrando por `action` para
+// apurar atingimento das metas (calls, meetings, proposalsSent).
+//
+// Fluxo típico: services de domínio (calls, calendar, leads) emitem activities
+// com `action: SALES_ACTIVITY_ACTIONS.CALL_MADE` ao registrar a ocorrência.
+export const SALES_ACTIVITY_ACTIONS = {
+  CALL_MADE: 'Ligação realizada',
+  LEAD_QUALIFIED: 'Lead qualificado',
+  PROPOSAL_SENT: 'Proposta enviada',
+} as const;
+
+export type SalesActivityAction = typeof SALES_ACTIVITY_ACTIONS[keyof typeof SALES_ACTIVITY_ACTIONS];

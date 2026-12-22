@@ -70,7 +70,7 @@ export interface MessageGroup {
  */
 export interface GatewayWebhookPayload {
     instanceKey: string;
-    event: 'message' | 'status' | 'connect' | 'disconnect' | 'error';
+    event: 'message' | 'status' | 'connect' | 'disconnect' | 'error' | 'account.updated' | 'account.restricted';
     data: GatewayEventData;
 }
 /**
@@ -79,13 +79,34 @@ export interface GatewayWebhookPayload {
  *
  * @since v2.2.0 - Updated with structured sender and group support
  */
+/**
+ * Trava de alcance ("reachout timelock") aplicada pelo WhatsApp À CONTA.
+ *
+ * Enquanto vale, abrir conversa NOVA a partir de um aparelho VINCULADO é
+ * recusado com o erro 463; responder conversa existente continua funcionando, e
+ * o celular do dono não é afetado — por isso o defeito parece do sistema.
+ *
+ * Publicado pelos dois motores com o mesmo formato: worker Go (whatsmeow,
+ * evento NotifyAccountReachoutTimelock) e worker Baileys (nó cru
+ * `CB:notification,type:mex`).
+ */
+export interface GatewayAccountRestriction {
+    /** `enforcement_type` do servidor, verbatim — traduzir esconderia tipo novo. */
+    type: string;
+    /** `false` é a LIBERAÇÃO: o mesmo aviso informa quando a trava sai. */
+    active: boolean;
+    /** ISO 8601 UTC; AUSENTE quando o servidor não declarou prazo. */
+    endsAt?: string;
+}
 export interface GatewayEventData {
+    /** Presente em `account.restricted`. */
+    restriction?: GatewayAccountRestriction;
     messageId?: string;
     providerMessageId?: string;
     to?: string;
     fromMe?: boolean;
     message?: string;
-    messageType?: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'location' | 'contact' | 'reaction' | 'poll' | 'buttons' | 'list' | 'unknown';
+    messageType?: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'location' | 'contact' | 'reaction' | 'edit' | 'delete' | 'poll' | 'poll-vote' | 'buttons' | 'list' | 'unknown';
     from?: MessageSender;
     group?: MessageGroup;
     media?: MediaData;
@@ -106,6 +127,23 @@ export interface GatewayEventData {
         targetMessageId: string;
         targetRemoteJid?: string;
     };
+    edit?: {
+        targetMessageId: string;
+        newText: string;
+    };
+    delete?: {
+        targetMessageId: string;
+    };
+    poll?: {
+        name: string;
+        options: string[];
+        selectableCount?: number;
+    };
+    pollVote?: {
+        pollMessageId: string;
+        selectedOptionHashes: string[];
+    };
+    isForwarded?: boolean;
     quoted?: {
         messageId: string;
         participant: string;
@@ -115,12 +153,36 @@ export interface GatewayEventData {
     status?: 'sent' | 'delivered' | 'read' | 'failed';
     phoneNumber?: string;
     clientId?: string;
+    accountInfo?: {
+        identifier: string;
+        pushName?: string;
+        verifiedName?: string;
+        businessName?: string;
+        platform?: string;
+        profilePictureUrl?: string;
+        hasProfilePicture?: boolean;
+        coverPhotoUrl?: string;
+        status?: string;
+        description?: string;
+        email?: string;
+        address?: string;
+        websites?: string[];
+        category?: string;
+        categories?: string[];
+        businessHours?: Array<{
+            dayOfWeek: string;
+            mode: string;
+            openTime?: number;
+            closeTime?: number;
+        }>;
+        timezone?: string;
+    };
     error?: string;
     errorCode?: string;
     timestamp: string;
     metadata?: {
-        originalPayload?: any;
-        [key: string]: any;
+        originalPayload?: Record<string, unknown>;
+        [key: string]: unknown;
     };
 }
 /**

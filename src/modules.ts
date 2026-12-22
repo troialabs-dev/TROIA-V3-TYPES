@@ -1,7 +1,7 @@
 import { ObjectId } from 'mongodb';
 import { AppAwareDocument, ActiveStatus, PaginationQuery, GenericQueryOptions, ListResponse } from './common';
 
-export type ModuleCategory = 'core' | 'business' | 'integration' | 'analytics' | 'automation' | 'marketing' | 'communication';
+export type ModuleCategory = 'core' | 'business' | 'integration' | 'analytics' | 'automation' | 'marketing' | 'communication' | 'dashboards';
 export type PermissionAction = 'create' | 'read' | 'update' | 'delete' | 'export' | 'import' | 'attend' | 'assign';
 export type PermissionScope = 'all' | 'own' | 'team';
 
@@ -19,7 +19,6 @@ export type ValidModuleId =
   // Core modules
   | 'app'
   | 'users'
-  | 'user-permissions'
   | 'companies'
   | 'levels'
   | 'plans'
@@ -31,7 +30,6 @@ export type ValidModuleId =
   // Business modules
   | 'crm'
   | 'chat'
-  | 'leads'
   | 'customers'
   | 'activities'
   | 'conversations'
@@ -43,15 +41,21 @@ export type ValidModuleId =
   | 'group-participants'
   | 'funnels'
   | 'funnel-steps'
+  | 'goals'
+  | 'projects'
+  | 'gamification'
 
   // Feature modules
   | 'products'
   | 'orders'
   | 'campaigns'
+  | 'audiences'
   | 'templates'
+  | 'quick-messages'
   | 'calendar'
   | 'calls'
   | 'reports'
+  | 'reports-csat'
   | 'knowledge'
   | 'company'
   | 'teams'
@@ -63,14 +67,25 @@ export type ValidModuleId =
   | 'saved-cards'
   | 'api-keys'
   | 'agents'
+  | 'internal-agents'
   | 'tools'
   | 'databases'
   | 'workflows'
   | 'websites'
   | 'voices'
   | 'forms'
+  | 'units'
+  | 'tags'
+  | 'checklists'
+  | 'sla-policies'
   | 'ticket-pipelines'
-  | 'ticket-stages';
+  | 'ticket-stages'
+
+  // Dashboards modules
+  | 'dashboards-commercial'
+  | 'dashboards-support'
+  | 'dashboards-marketing'
+  | 'dashboards-analytics';
 
 export interface Module extends AppAwareDocument {
   name: string; // "users", "crm", "teams", "chat", "reports"
@@ -80,13 +95,19 @@ export interface Module extends AppAwareDocument {
   availableActions: PermissionAction[]; // Actions disponíveis neste módulo
   requiresScope: boolean; // Se precisa selecionar scope ou usa "all" automático
   defaultScope: PermissionScope; // Scope padrão quando requiresScope = false
+  /**
+   * Escopos que a tela de níveis oferece quando `requiresScope = true`.
+   * Ausente = os três (`own`, `team`, `all`). Ex.: agentes internos só têm
+   * "só as minhas" (`own`) e "de todos" (`all`).
+   */
+  allowedScopes?: PermissionScope[];
   category: ModuleCategory;
   status: ActiveStatus;
 }
 
 export interface ModulePermission {
   actions: PermissionAction[];
-  scope: PermissionScope;
+  scope?: PermissionScope;
 }
 
 // Generic + Specific Pattern

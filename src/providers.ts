@@ -23,6 +23,24 @@ export interface WhatsAppConfig {
   whatsappBusinessAccountId: string;
   phoneNumberId: string;
   webhookToken?: string;
+  // Coexistence mode (NUNCA add to Channel — provider-specific Meta concept)
+  /** Intent — escolha do usuário no onboarding via Embedded Signup. */
+  mode?: 'standalone' | 'coexistence';
+  /** Truth — mirror do GET /{wabaId}?fields=account_mode (Graph API). Source of truth pra runtime. */
+  accountMode?: 'STANDALONE' | 'COEXISTENCE';
+  /** ISO timestamp da última sincronização de accountMode com Meta. */
+  accountModeUpdatedAt?: string;
+  // Setup automático pós Embedded Signup (2026-07-05) — status persistido, nunca silencioso
+  /** POST /{wabaId}/subscribed_apps executado com sucesso (recepção de webhooks habilitada). */
+  webhookSubscribed?: boolean;
+  /** ISO timestamp da última assinatura de webhook bem-sucedida. */
+  webhookSubscribedAt?: string;
+  /** POST /{phoneNumberId}/register executado com sucesso (número apto a enviar via Cloud API). Coexistência pula (número já registrado pelo Business App). */
+  phoneRegistered?: boolean;
+  /** ISO timestamp do registro do número. */
+  phoneRegisteredAt?: string;
+  /** Última falha do setup automático (webhook subscribe ou register). Limpo quando o passo sucede. */
+  setupError?: string;
 }
 
 export interface FacebookMessengerConfig {
@@ -81,6 +99,7 @@ export interface GatewayConfig {
   // ✅ CONFIGURAÇÕES OPCIONAIS (gatewayUrl vem do .env, credenciais geradas pelo backend)
   webhookPath?: string;         // Path customizado para webhook
   timeout?: number;             // Timeout para requests (padrão: 10000ms)
+  engine?: 'node' | 'go';      // Engine do worker WhatsApp (padrão: 'node')
 }
 
 export interface GoogleCalendarConfig {
@@ -121,7 +140,17 @@ export interface DwvConfig {
 export interface MetaConfig {
   appId: string;             // Meta App ID
   appSecret: string;         // Meta App Secret
-  configId?: string;         // WhatsApp Embedded Signup Config ID (optional, for WABA signup)
+  configId?: string;         // WhatsApp Embedded Signup Config ID (mesmo config serve para standalone e coexistência — só muda o featureType em runtime, ver Meta docs)
+  /**
+   * Habilita a oferta do modo Coexistência para os tenants. Quando true, o frontend
+   * renderiza o picker (standalone vs coexistência) no WhatsAppBusinessForm. Quando
+   * false (ou undefined), apenas standalone é ofertado.
+   *
+   * Não confundir com um configId separado — Meta usa o mesmo Login Config; a
+   * diferença vem do `featureType` passado em runtime (`whatsapp_business_app_onboarding`
+   * vs `whatsapp_embedded_signup`).
+   */
+  coexistenceEnabled?: boolean;
   graphApiVersion: string;   // Graph API version (e.g., 'v21.0')
   systemUserAccessToken?: string; // SUAT - fallback token when code exchange token has insufficient scopes
 }
@@ -131,6 +160,12 @@ export interface ResendConfig {
   defaultRegion?: string;      // Default region for domains (e.g., 'us-east-1')
   webhookSecret?: string;      // Svix webhook signing secret (auto-set on integration creation)
   webhookId?: string;          // Resend webhook ID (auto-set on integration creation)
+}
+
+export interface CohereIntegrationConfig {
+  apiKey: string;
+  /** Cohere Rerank model. Default: 'rerank-v3.5' */
+  model?: string;
 }
 
 // ============================================================================
@@ -169,6 +204,12 @@ export interface ProviderCredentials {
   refreshToken?: string;
   expiresAt?: Date;
 
+  // Meta/Instagram Page Access Token (Instagram Messaging API POST /{pageId}/messages
+  // requires a Page token; the user token above causes Meta error #190). Derived from
+  // the user accessToken + pageId at channel create/reconnect. Preferred over accessToken
+  // when sending Instagram messages.
+  pageAccessToken?: string;
+
   // API Key authentication
   apiKey?: string;
   apiSecret?: string;
@@ -178,7 +219,7 @@ export interface ProviderCredentials {
   password?: string;
 
   // Custom authentication
-  customAuth?: Record<string, any>;
+  customAuth?: Record<string, unknown>;
 }
 
 // ============================================================================
@@ -210,6 +251,12 @@ export interface ProviderRateLimits {
   messagesPerMinute: number;        // Ex: 4800
   messagesPerHour: number;          // Ex: 288000
   messagesPerDay: number;           // Ex: 1000 for tier_1
+
+  // Faixa "conversa" da fila de saída (workflow, follow-up, gatilho de agente).
+  // Campanha continua nos limites acima. Ausente = padrão do backend
+  // (3000 ms entre envios; 300 por hora). Ver spec 2026-09-11.
+  conversationMinDelayMs?: number;
+  conversationMessagesPerHour?: number;
 
   // WhatsApp-specific fields
   tier?: WhatsAppTier;              // WhatsApp messaging tier
@@ -243,7 +290,7 @@ export interface RateLimitUsage {
 export interface RateLimitCheckResult {
   allowed: boolean;
   waitMs?: number;                  // Milliseconds to wait before retry
-  reason?: 'daily_limit_reached' | 'hourly_limit_reached' | 'minute_limit_reached' | 'second_limit_reached' | 'quality_rating_flagged';
+  reason?: 'daily_limit_reached' | 'hourly_limit_reached' | 'minute_limit_reached' | 'second_limit_reached' | 'quality_rating_flagged' | 'minimum_delay_between_messages';
   currentUsage?: RateLimitUsage;
 }
 
@@ -261,12 +308,16 @@ export enum ProviderId {
 
   // Messaging Providers
   WHATSAPP_BUSINESS = 'whatsapp-business',
+  WHATSAPP_BUSINESS_NOTIFICATIONS = 'whatsapp-business-notifications',
   FACEBOOK_MESSENGER = 'facebook-messenger',
   TELEGRAM_BOT = 'telegram-bot',
   SMS_TWILIO = 'sms-twilio',
   PUSH_FIREBASE = 'push-firebase',
   PUSH_ONESIGNAL = 'push-onesignal',
   GATEWAY_WHATSAPP = 'gateway-whatsapp',
+
+  // Geo Providers (IP → localização aproximada)
+  GEO_MAXMIND = 'geo-maxmind',
 
   // Social Media Providers
   INSTAGRAM_MESSAGING = 'instagram-messaging',
@@ -297,15 +348,224 @@ export enum ProviderId {
   AI_GOOGLE = 'ai-google',
   AI_MISTRAL = 'ai-mistral',
   AI_DEEPSEEK = 'ai-deepseek',
+  /**
+   * Z.ai (GLM) — hoje sem provider direto registrado no backend (sem entry
+   * no ProviderRegistry, de propósito): os modelos GLM chegam SÓ pelo
+   * AI_VERCEL_GATEWAY. O id existe para o `AIProviderType 'zai'` ter um
+   * ProviderId no mapa do ModelResolverService, como mistral/xai.
+   */
+  AI_ZAI = 'ai-zai',
+  /**
+   * Fabricantes servidos SÓ pelo Vercel AI Gateway (18/09/2026), mesmo
+   * desenho do `AI_ZAI` acima: sem entry no ProviderRegistry de propósito —
+   * não há integração direta para cadastrar no admin. O id existe para o
+   * `AIProviderType` correspondente ter um ProviderId nos mapas do
+   * `ModelResolverService`.
+   */
+  AI_MOONSHOTAI = 'ai-moonshotai',
+  AI_ALIBABA = 'ai-alibaba',
+  AI_MINIMAX = 'ai-minimax',
+  AI_META = 'ai-meta',
+  /** Microsoft (14/10/2026) — só a transcrição MAI-Transcribe 2, pelo gateway. */
+  AI_MICROSOFT = 'ai-microsoft',
   AI_ELEVENLABS = 'ai-elevenlabs',
+  AI_COHERE = 'ai-cohere',
+  /**
+   * Vercel AI Gateway — **transporte**, não origem de modelo.
+   *
+   * Serve modelos de vários providers (OpenAI, Anthropic, Google, DeepSeek…)
+   * por um endpoint único com uma chave só. O campo `provider` de cada
+   * modelo em `AI_MODELS` continua sendo a ORIGEM (`openai`, `google`…) —
+   * o gateway só troca por onde a chamada passa.
+   *
+   * Cobre apenas geração de texto e embeddings. **Nunca** declarar
+   * capabilities de áudio (STT/TTS) ou rerank aqui: elas são resolvidas por
+   * capability e o gateway sequestraria o Whisper e o Cohere.
+   */
+  AI_VERCEL_GATEWAY = 'ai-vercel-gateway',
 
   // Database Providers (Properties, Real Estate, etc.)
   DATABASE_JETIMOB = 'database-jetimob',
   DATABASE_DWV = 'database-dwv',
+  DATABASE_KENLO = 'database-kenlo',
+
+  // Views Providers (contadores de visitantes / analytics de tráfego)
+  VIEWS_BEST_FLOW = 'views-best-flow',
+  VIEWS_GOOGLE_ANALYTICS = 'views-google-analytics',
+  VIEWS_TROIA_TRACKER = 'views-troia-tracker',
+  VIEWS_API = 'views-api',
+
+  // Vector Storage Providers
+  VECTOR_PINECONE = 'vector-pinecone',
 
   // Meta Platform (Unified Meta services)
   META = 'meta'
 }
+
+// ============================================================================
+// PROVIDER CATEGORY MAPPING (Static, centralized)
+// ============================================================================
+
+export type ProviderCategory = 'email' | 'messaging' | 'social' | 'payment' | 'calendar' | 'web' | 'ai' | 'database' | 'vector' | 'meta' | 'geo' | 'views';
+
+export const PROVIDER_CATEGORY: Record<ProviderId, ProviderCategory> = {
+  // Email
+  [ProviderId.EMAIL_SMTP]: 'email',
+  [ProviderId.EMAIL_SENDGRID]: 'email',
+  [ProviderId.EMAIL_SES]: 'email',
+  [ProviderId.EMAIL_RESEND]: 'email',
+  [ProviderId.GMAIL_API]: 'email',
+
+  // Messaging
+  [ProviderId.WHATSAPP_BUSINESS]: 'messaging',
+  [ProviderId.WHATSAPP_BUSINESS_NOTIFICATIONS]: 'messaging',
+  [ProviderId.FACEBOOK_MESSENGER]: 'messaging',
+  [ProviderId.TELEGRAM_BOT]: 'messaging',
+  [ProviderId.SMS_TWILIO]: 'messaging',
+  [ProviderId.PUSH_FIREBASE]: 'messaging',
+  [ProviderId.PUSH_ONESIGNAL]: 'messaging',
+  [ProviderId.GATEWAY_WHATSAPP]: 'messaging',
+
+  // Geo (IP → localização aproximada)
+  [ProviderId.GEO_MAXMIND]: 'geo',
+
+  // Social
+  [ProviderId.INSTAGRAM_MESSAGING]: 'social',
+  [ProviderId.LINKEDIN_MESSAGING]: 'social',
+  [ProviderId.TIKTOK_MESSAGING]: 'social',
+  [ProviderId.TIKTOK_BUSINESS]: 'social',
+
+  // Payment
+  [ProviderId.PAYMENT_ASAAS]: 'payment',
+  [ProviderId.PAYMENT_STRIPE]: 'payment',
+  [ProviderId.PAYMENT_PAYPAL]: 'payment',
+  [ProviderId.PAYMENT_MERCADOPAGO]: 'payment',
+
+  // Calendar
+  [ProviderId.GOOGLE_CALENDAR]: 'calendar',
+  [ProviderId.OUTLOOK_CALENDAR]: 'calendar',
+  [ProviderId.ICLOUD_CALENDAR]: 'calendar',
+
+  // Web/API
+  [ProviderId.WEBSITE_CHAT]: 'web',
+  [ProviderId.WEBSITE_WIDGET]: 'web',
+  [ProviderId.API_WEBHOOK]: 'web',
+
+  // AI
+  [ProviderId.AI_OPENAI]: 'ai',
+  [ProviderId.AI_ANTHROPIC]: 'ai',
+  [ProviderId.AI_XAI]: 'ai',
+  [ProviderId.AI_GOOGLE]: 'ai',
+  [ProviderId.AI_MISTRAL]: 'ai',
+  [ProviderId.AI_DEEPSEEK]: 'ai',
+  [ProviderId.AI_ZAI]: 'ai',
+  [ProviderId.AI_MOONSHOTAI]: 'ai',
+  [ProviderId.AI_ALIBABA]: 'ai',
+  [ProviderId.AI_MINIMAX]: 'ai',
+  [ProviderId.AI_META]: 'ai',
+  [ProviderId.AI_MICROSOFT]: 'ai',
+  [ProviderId.AI_ELEVENLABS]: 'ai',
+  [ProviderId.AI_COHERE]: 'ai',
+  [ProviderId.AI_VERCEL_GATEWAY]: 'ai',
+
+  // Database
+  [ProviderId.DATABASE_JETIMOB]: 'database',
+  [ProviderId.DATABASE_DWV]: 'database',
+  [ProviderId.DATABASE_KENLO]: 'database',
+
+  // Views (contadores de visitantes)
+  [ProviderId.VIEWS_BEST_FLOW]: 'views',
+  [ProviderId.VIEWS_GOOGLE_ANALYTICS]: 'views',
+  [ProviderId.VIEWS_TROIA_TRACKER]: 'views',
+  [ProviderId.VIEWS_API]: 'views',
+
+  // Vector
+  [ProviderId.VECTOR_PINECONE]: 'vector',
+
+  // Meta
+  [ProviderId.META]: 'meta',
+};
+
+/** Check if a providerId belongs to a given category */
+export const isProviderCategory = (providerId: string | null | undefined, category: ProviderCategory): boolean => {
+  if (!providerId) return false;
+  return PROVIDER_CATEGORY[providerId as ProviderId] === category;
+};
+
+// ============================================================================
+// META MESSAGING WINDOW
+// ============================================================================
+
+/**
+ * Providers da Meta que aplicam a política de janela de 24h.
+ *
+ * NÃO inclui `whatsapp-business-notifications` (canal de 2FA/notificações, não
+ * é canal de conversa) nem `gateway-whatsapp` (Baileys, não é API oficial).
+ */
+export const OFFICIAL_META_MESSAGING_PROVIDERS = [
+  ProviderId.WHATSAPP_BUSINESS,
+  ProviderId.INSTAGRAM_MESSAGING,
+  ProviderId.FACEBOOK_MESSENGER,
+] as const satisfies readonly ProviderId[];
+
+export type OfficialMetaMessagingProvider = typeof OFFICIAL_META_MESSAGING_PROVIDERS[number];
+
+/** Duração da janela de atendimento da Meta, em horas. */
+export const MESSAGING_WINDOW_HOURS = 24;
+
+/** Antecedência com que o chat avisa que a janela vai fechar, em horas. */
+export const MESSAGING_WINDOW_WARNING_HOURS = 2;
+
+/**
+ * Valor de `code` na response de erro quando o envio é recusado por janela fechada.
+ *
+ * TEM que ser idêntico ao nome da classe `MessagingWindowClosedError` no backend:
+ * o errorHandler devolve `code: error.name`. Renomear a classe sem atualizar esta
+ * constante quebra o frontend em silêncio.
+ */
+export const MESSAGING_WINDOW_CLOSED_CODE = 'MessagingWindowClosedError';
+
+/** `code` devolvido pela API quando o envio é recusado por contato bloqueado. */
+export const CONTACT_BLOCKED_CODE = 'ContactBlockedError';
+
+/**
+ * `ConversationMessage.failedCode` — WhatsApp Cloud API "Re-engagement message"
+ * (código real do Graph). Fonte: developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes.
+ *
+ * Movido de `TROIA-V3-BACKEND/src/shared/messaging-window/errors.ts` pra
+ * `@troia-v3/types` (review 2026-07-27, item "CORRIGIR LOGO DEPOIS" — o
+ * frontend duplicava os dois valores à mão em `useMessagingWindow.ts` com um
+ * comentário dizendo "espelha o backend"; a §5.1 da spec já tinha movido as
+ * outras constantes de janela pra types justamente pra evitar esse drift).
+ * O backend continua exportando o MESMO nome via `shared/messaging-window/errors.ts`
+ * (re-export) — nenhum call site precisou mudar.
+ */
+export const WHATSAPP_WINDOW_CODE = 131047;
+
+/**
+ * `ConversationMessage.failedCode` — sentinela (NÃO é código real do Graph)
+ * usada quando a falha é "janela fechada" num canal `reopenWith: 'customer_only'`
+ * (Instagram ou Messenger) e o call site só tem o `reopenWith` em mãos, sem
+ * saber qual dos dois canais originou o erro. Deliberadamente negativa —
+ * nenhum código real do Graph é negativo. Ver `WHATSAPP_WINDOW_CODE` acima
+ * pro contexto da migração pra `@troia-v3/types`.
+ */
+export const META_WINDOW_CLOSED_CUSTOMER_ONLY_CODE = -1;
+
+/**
+ * Conveniência pros dois consumidores que só precisam checar membership
+ * (`ConversationMessage.failedCode` pertence a "janela fechada"?) — backend
+ * (`shared/messaging-window/errors.ts` → `isMetaWindowError`) e frontend
+ * (`useMessagingWindow.ts` → `META_WINDOW_CODES`, `ChatMessage.tsx`).
+ */
+export const META_WINDOW_CLOSED_FAILED_CODES = [WHATSAPP_WINDOW_CODE, META_WINDOW_CLOSED_CUSTOMER_ONLY_CODE] as const;
+
+/** Type guard aceitando string crua (o providerId chega como string do Mongo). */
+export const isOfficialMetaMessagingProvider = (
+  providerId: string | null | undefined,
+): providerId is OfficialMetaMessagingProvider =>
+  typeof providerId === 'string' &&
+  (OFFICIAL_META_MESSAGING_PROVIDERS as readonly string[]).includes(providerId);
 
 // ============================================================================
 // PROVIDER CAPABILITIES (Centralized)
@@ -330,6 +590,44 @@ export enum ProviderCapability {
   // Notification capabilities
   SEND_SMS = 'send_sms',
   SEND_PUSH = 'send_push',
+  /**
+   * Marca a integração como remetente de códigos 2FA/verificação do SISTEMA
+   * (app-level, não company). Não-exclusiva: várias integrações podem carregá-la
+   * e a cascata do SystemWhatsAppService ordena por preferência de provider
+   * (whatsapp-business > gateway-whatsapp).
+   */
+  SEND_2FA = 'send_2fa',
+  /**
+   * Marca a integração como remetente de notificações de sistema (template
+   * UTILITY genérico) via WhatsApp Oficial (Sistema). Independente de
+   * SEND_2FA — viabilidade é resolvida por-capability (template próprio,
+   * `config.templates.notification`).
+   */
+  SEND_NOTIFICATION = 'send_notification',
+
+  /**
+   * Resolve IP → localização aproximada (país/região/cidade). Enriquece
+   * dispositivos de operadores (`users.devices[]`) e de contatos
+   * (`contact-devices`). Trocar de provedor é reconfigurar a integração no
+   * admin — nada muda no app.
+   */
+  GEO_LOOKUP = 'geo_lookup',
+
+  /**
+   * Busca contagem de visitantes de uma fonte externa (contador de fluxo por
+   * câmera, Google Analytics, etc). É o que o worker de views usa para
+   * selecionar quais integrações sincronizar — deliberadamente separado de
+   * `SYNC_DATA`, que arrasta a integração para o `IntegrationSyncScheduler`
+   * genérico, onde o `switch` cai no `default:` e marca `lastSyncAt` sem ter
+   * feito nada. Ver `@DOCS/modules/VIEWS.md`.
+   */
+  FETCH_VISITOR_COUNT = 'fetch_visitor_count',
+
+  // Call capabilities (Ligações) — separate because future providers may do only part
+  VOICE_CALL = 'voice_call',
+  VIDEO_CALL = 'video_call',
+  CALL_SCREEN_SHARE = 'call_screen_share',
+  CALL_ADD_PARTICIPANT = 'call_add_participant',
 
   // Social media capabilities
   CREATE_POST = 'create_post',
@@ -389,6 +687,7 @@ export enum ProviderCapability {
 
   // Analytics capabilities
   GET_INSIGHTS = 'get_insights',
+  GET_AUDIENCE = 'get_audience',
   TRACK_OPEN = 'track_open',
 
   // Bot capabilities
@@ -402,8 +701,33 @@ export enum ProviderCapability {
 
   // AI Capabilities
   GENERATE_EMBEDDING = 'generate_embedding',
+  RERANK = 'rerank',
+  VECTOR_STORAGE = 'vector_storage',
   AI_TEXT_GENERATION = 'ai_text_generation',  // LLM text generation (GPT, Claude, etc.)
   AI_CHAT_COMPLETION = 'ai_chat_completion',  // Chat completion with conversation history
+  // Internal subagents (services da plataforma TROIA que usam LLM, agrupados por afinidade funcional).
+  // Cada tenant marca essas capabilities na integration que quer usar para cada grupo.
+  AI_INTERNAL_JUDGE = 'ai_internal_judge',           // LlmJudgeService (10 evaluators), quality-test, ab-test — dão NOTA 0-1
+  /**
+   * Verificação de conformidade da mensagem ANTES de enviar (MessageGuard:
+   * regras baseline + rubrica do agente; regra semântica de pré-condição de
+   * tool).
+   *
+   * Separada de `AI_INTERNAL_JUDGE` em 25/08/2026 porque são tarefas
+   * diferentes e o melhor modelo de cada uma é outro. Medido sobre os mesmos
+   * dados: aqui a saída é **veredito binário** (violou ou não), e o
+   * `gpt-oss-safeguard-20b` — treinado exatamente para ler política e dar
+   * veredito — teve 36% de alarme falso contra 74% do `gpt-4.1-mini` e 97%
+   * do `gemini-2.5-flash-lite`, sendo o mais barato dos três. Já nos
+   * evaluators, que pedem NOTA de 0 a 1, o mesmo Safeguard **não devolveu
+   * nota** e levou 9 segundos: ele é classificador, não pontuador.
+   *
+   * Ausente ⇒ cai em `AI_INTERNAL_JUDGE` (retrocompatível).
+   */
+  AI_INTERNAL_COMPLIANCE = 'ai_internal_compliance',
+  AI_INTERNAL_PROCESSING = 'ai_internal_processing', // narration-cleaner, summarizer, wizard draft, workflow modifier; fallback do lead import
+  AI_INTERNAL_ANALYTICS = 'ai_internal_analytics',   // gap classifier/resolution, insights, topic-tagger, prompt coach/migration/rewriter, training
+  AI_INTERNAL_IMPORTING = 'ai_internal_importing',   // lead import (mapeamento de colunas CSV + extração por lotes); ausente → fallback AI_INTERNAL_PROCESSING
   TEXT_TO_SPEECH = 'text_to_speech',          // Convert text to audio (TTS)
   SPEECH_TO_TEXT = 'speech_to_text',          // Convert audio to text (STT/Whisper)
 
@@ -544,5 +868,28 @@ export interface ProviderResponse extends Omit<Provider, '_id' | 'createdAt' | '
 // ============================================================================
 
 export interface GenericProviderConfig {
-  [key: string]: any;
+  [key: string]: unknown;
+}
+
+// ============================================================================
+// VECTOR STORAGE TYPES
+// ============================================================================
+
+export interface VectorMetadata {
+  appId: string;
+  companyId: string;
+  resourceType: 'conversation-message-chunk' | 'database-document';
+  resourceId: string;
+}
+
+export interface VectorSearchResult {
+  id: string;
+  score: number;
+  metadata: VectorMetadata;
+}
+
+export interface VectorFilter {
+  appId: string;
+  companyId: string;
+  resourceType?: 'conversation-message-chunk' | 'database-document';
 }

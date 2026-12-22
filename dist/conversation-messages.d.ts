@@ -29,11 +29,13 @@ export interface AudioContent {
     duration?: number;
     size?: number;
     mimeType?: string;
+    originalUrl?: string;
 }
 export interface DocumentContent {
     type: 'document';
     url: string;
     filename: string;
+    caption?: string;
     size?: number;
     mimeType?: string;
 }
@@ -43,6 +45,38 @@ export interface LocationContent {
     longitude: number;
     address?: string;
     name?: string;
+}
+/**
+ * Enquete recebida do WhatsApp (criação). Guardar as `options` é o que torna
+ * possível traduzir um voto depois: o voto trafega como SHA-256 do texto da
+ * opção, então sem a enquete original o hash é irreversível.
+ */
+export interface PollContent {
+    type: 'poll';
+    /** Pergunta da enquete. */
+    name: string;
+    /** Opções, na ordem em que o autor criou. */
+    options: string[];
+    /** Quantas opções o votante pode marcar (1 = escolha única). */
+    selectableCount?: number;
+}
+/**
+ * Voto em enquete. O WhatsApp entrega apenas os HASHES das opções escolhidas
+ * (SHA-256 do texto); o backend resolve para o texto cruzando com a
+ * `PollContent` da enquete original — ver `resolvePollVoteOptions`.
+ */
+export interface PollVoteContent {
+    type: 'poll-vote';
+    /** providerMessageId da enquete votada. */
+    pollMessageId: string;
+    /** Pergunta da enquete (preenchida na resolução, para exibir sem novo fetch). */
+    pollTitle?: string;
+    /** Opções votadas em TEXTO. Vazio = hash não resolvido (enquete não encontrada). */
+    options: string[];
+    /** Hashes crus (hex) — auditoria e reprocessamento se a enquete chegar depois. */
+    optionHashes?: string[];
+    /** Voto vazio = o votante DESMARCOU a escolha anterior (protocolo do WhatsApp). */
+    isRetraction?: boolean;
 }
 export interface ContactContent {
     type: 'contact';
@@ -65,8 +99,8 @@ export interface ReactionContent {
 }
 export interface SystemContent {
     type: 'system';
-    action: 'conversation_started' | 'conversation_ended' | 'user_joined' | 'user_left' | 'assignment_changed' | 'status_changed';
-    details?: Record<string, any>;
+    action: 'conversation_started' | 'conversation_ended' | 'user_joined' | 'user_left' | 'assignment_changed' | 'status_changed' | 'call';
+    details?: Record<string, unknown>;
 }
 export interface ButtonItem {
     id: string;
@@ -105,7 +139,7 @@ export interface TemplateContent {
     text: string;
     buttons: TemplateButton[];
 }
-export type MessageContent = TextContent | ImageContent | VideoContent | AudioContent | DocumentContent | LocationContent | ContactContent | LinkContent | ReactionContent | SystemContent | ButtonsContent | ListContent | TemplateContent;
+export type MessageContent = TextContent | ImageContent | VideoContent | AudioContent | DocumentContent | LocationContent | ContactContent | PollContent | PollVoteContent | LinkContent | ReactionContent | SystemContent | ButtonsContent | ListContent | TemplateContent;
 export interface Sender {
     id: string;
     name: string;
@@ -117,6 +151,7 @@ export interface ConversationMessage {
     appId: string;
     companyId: string;
     conversationId: string;
+    channelId?: string;
     content: MessageContent[];
     plainText?: string;
     html?: string;
@@ -127,16 +162,19 @@ export interface ConversationMessage {
     senderName?: string;
     senderType?: 'contact' | 'user' | 'system' | 'ai' | 'automation' | 'automation-follow';
     providerMessageId?: string;
-    providerData?: Record<string, any>;
+    providerData?: Record<string, unknown>;
     replyToMessageId?: string;
     reply?: Partial<ConversationMessage>;
     forwardedFromMessageId?: string;
     forwarded?: Partial<ConversationMessage>;
+    isForwarded?: boolean;
     threadId?: string;
     status: 'sent' | 'delivered' | 'read' | 'failed' | 'pending';
     deliveredAt?: string;
     readAt?: string;
     failedReason?: string;
+    /** Código numérico do erro do provider (ex.: 131047 da Meta). Permite classificar a falha sem parsear string. */
+    failedCode?: number;
     isEdited: boolean;
     editedAt?: string;
     isDeleted: boolean;
@@ -146,7 +184,7 @@ export interface ConversationMessage {
     toolCall?: {
         id: string;
         name: string;
-        arguments: Record<string, any>;
+        arguments: Record<string, unknown>;
     };
     toolResult?: {
         tool_call_id: string;
@@ -156,12 +194,12 @@ export interface ConversationMessage {
     toolCalls?: Array<{
         id: string;
         name: string;
-        arguments: Record<string, any>;
+        arguments: Record<string, unknown>;
     }>;
     toolResults?: Array<{
         tool_call_id: string;
         tool_name: string;
-        output: any;
+        output: unknown;
     }>;
     internalNote?: string;
     isInternal: boolean;
@@ -173,8 +211,10 @@ export interface ConversationMessage {
 }
 export interface MessageReaction {
     emoji: string;
-    userId: string;
+    userId?: string;
     userName?: string;
+    remoteJid?: string;
+    contactName?: string;
     createdAt: string;
 }
 export interface CreateConversationMessageRequest {
@@ -187,17 +227,23 @@ export interface CreateConversationMessageRequest {
     senderName?: string;
     senderType: 'contact' | 'user' | 'system' | 'ai' | 'automation' | 'automation-follow';
     providerMessageId?: string;
-    providerData?: Record<string, any>;
+    providerData?: Record<string, unknown>;
     replyToMessageId?: string;
     forwardedFromMessageId?: string;
+    isForwarded?: boolean;
     threadId?: string;
     internalNote?: string;
     isInternal?: boolean;
     sentAt?: string;
+    /**
+     * Só uso INTERNO (nunca chega por HTTP — o Zod de create não expõe):
+     * `pending` = gravada para sair pela fila de saída; ausente = `sent`.
+     */
+    status?: 'sent' | 'pending';
     toolCall?: {
         id: string;
         name: string;
-        arguments: Record<string, any>;
+        arguments: Record<string, unknown>;
     };
     toolResult?: {
         tool_call_id: string;
@@ -207,12 +253,12 @@ export interface CreateConversationMessageRequest {
     toolCalls?: Array<{
         id: string;
         name: string;
-        arguments: Record<string, any>;
+        arguments: Record<string, unknown>;
     }>;
     toolResults?: Array<{
         tool_call_id: string;
         tool_name: string;
-        output: any;
+        output: unknown;
     }>;
     reasoningContent?: string;
 }
@@ -220,9 +266,13 @@ export interface UpdateConversationMessageRequest {
     content?: MessageContent[];
     plainText?: string;
     status?: 'sent' | 'delivered' | 'read' | 'failed' | 'pending';
+    /** Carimbado no DESPACHO para mensagem que saiu pela fila (nasceu `pending`). */
+    sentAt?: string;
     deliveredAt?: string;
     readAt?: string;
     failedReason?: string;
+    /** Código numérico do erro do provider (ex.: 131047 da Meta). Permite classificar a falha sem parsear string. */
+    failedCode?: number;
     internalNote?: string;
 }
 export type ConversationMessageResponse = ConversationMessage;
@@ -234,7 +284,7 @@ export interface ConversationMessageQuery extends PaginationQuery {
         senderType?: 'contact' | 'user' | 'system' | 'ai' | 'automation' | 'automation-follow';
         senderId?: string;
         status?: 'sent' | 'delivered' | 'read' | 'failed' | 'pending';
-        contentType?: 'text' | 'image' | 'video' | 'audio' | 'document' | 'location' | 'contact' | 'link' | 'reaction' | 'system' | 'buttons' | 'list' | 'template';
+        contentType?: 'text' | 'image' | 'video' | 'audio' | 'document' | 'location' | 'contact' | 'poll' | 'poll-vote' | 'link' | 'reaction' | 'system' | 'buttons' | 'list' | 'template';
         isInternal?: boolean;
         isEdited?: boolean;
         isDeleted?: boolean;
@@ -264,11 +314,31 @@ export interface EditMessageRequest {
     content: MessageContent[];
     plainText?: string;
 }
+export interface SendTemplateRequest {
+    conversationId: string;
+    templateId: string;
+    variables: Record<string, string>;
+}
 export interface ForwardMessageRequest {
     originalMessageId: string;
     contactIds: string[];
     additionalContent?: MessageContent[];
     internalNote?: string;
+}
+/**
+ * Resposta detalhada do forward: separa sucessos e falhas por contato,
+ * para o frontend poder mostrar ao usuário exatamente o que funcionou.
+ */
+export interface ForwardMessageResponse {
+    successful: Array<{
+        contactId: string;
+        conversationId: string;
+        messageId: string;
+    }>;
+    failed: Array<{
+        contactId: string;
+        reason: string;
+    }>;
 }
 export interface AddReactionRequest {
     messageId: string;
@@ -284,6 +354,7 @@ export interface MarkAsReadRequest {
 export interface DeleteMessageRequest {
     messageId: string;
     reason?: string;
+    deleteForEveryone?: boolean;
 }
 export interface MessageSearchRequest {
     query: string;
@@ -303,6 +374,37 @@ export interface MessageSearchResponse {
     messages: ConversationMessageResponse[];
     total: number;
     highlights: Record<string, string[]>;
+}
+/** Um resultado da lupa: leve, sem a mensagem inteira. */
+export interface ConversationThreadSearchHit {
+    messageId: string;
+    conversationId: string;
+    /** `true` quando a mensagem é do atendimento aberto (não do histórico). */
+    isCurrentConversation: boolean;
+    sentAt: string;
+    direction: 'inbound' | 'outbound';
+    senderName?: string;
+    /** Trecho em volta do termo (~120 caracteres), com "…" quando corta. */
+    snippet: string;
+}
+export interface ConversationThreadSearchResponse {
+    items: ConversationThreadSearchHit[];
+    /** Contado até `totalCap`; acima disso `totalCapped: true`. */
+    total: number;
+    totalCapped: boolean;
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+}
+/** `around` = a mensagem + vizinhas dos dois lados; `older`/`newer` = estritamente antes/depois dela. */
+export type ConversationThreadDirection = 'around' | 'older' | 'newer';
+/** Janela de mensagens do fio (modo "em volta da mensagem"). Itens newest first. */
+export interface ConversationThreadMessagesResponse {
+    items: ConversationMessageResponse[];
+    /** Há mensagem mais antiga que a última da lista. */
+    hasOlder: boolean;
+    /** Há mensagem mais nova que a primeira da lista. */
+    hasNewer: boolean;
 }
 export interface BulkMessageOperationRequest {
     messageIds: string[];

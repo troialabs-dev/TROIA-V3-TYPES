@@ -22,6 +22,47 @@ export interface Auditable {
     createdAt: Date;
     updatedAt?: Date;
 }
+/**
+ * Quem realizou uma ação no sistema.
+ *
+ * Nasceu em `activities.ts` e foi promovido para cá em 2026-08-30, quando o
+ * carimbo de autoria (`CreatorStamp`) passou a valer para várias entidades.
+ * `activities.ts` re-exporta para não quebrar quem já importava de lá.
+ *
+ * ⚠️ Nem todo valor é escrito. `cron` e `integration` estão declarados desde a
+ * versão original e NENHUM caminho os grava. A lista do que é realmente
+ * gravado é `WRITTEN_ACTOR_TYPES`, e existe um teste que trava a diferença —
+ * a doença "declarado mas nunca escrito" já custou caro aqui.
+ */
+export type ActorType = 'user' | 'mcp' | 'api' | 'bot' | 'automation' | 'webhook' | 'cron' | 'integration' | 'system';
+/** Os valores que algum caminho REALMENTE grava hoje. Travado por teste. */
+export declare const WRITTEN_ACTOR_TYPES: readonly ActorType[];
+/**
+ * Carimbo de autoria de um registro.
+ *
+ * `createdBy` guarda o id do ATOR, seja ele quem for — pessoa, agente,
+ * workflow ou chave de API —, e `createdByType` diz de que coleção esse id é.
+ * Mesmo desenho que `ConversationMessage` já usa com `senderId`/`senderType`
+ * (quando é IA, o `senderId` é o id do agente).
+ *
+ * ⚠️ NUNCA fazer `$lookup` de `createdBy` contra `users` sem antes filtrar
+ * `createdByType` em `'user' | 'mcp' | 'api'`. Nos demais tipos o id é de
+ * outra coleção e o join volta vazio em silêncio.
+ *
+ * Os dois são OPCIONAIS de propósito: registro anterior a 2026-08-30 não tem
+ * a informação, e ausente é a verdade. Carimbar `system` no passado seria
+ * inventar um fato.
+ */
+export interface CreatorStamp {
+    createdByType?: ActorType;
+    createdBy?: string;
+    /**
+     * Agentes internos E2 (24/11/2026, plano 2026-11-24-agentes-internos-e2.md E2-11): pessoa (id em
+     * `users`) em nome de quem o agente agiu, quando ele usa o nível de quem pede. Só com
+     * `createdByType === 'bot'`; com o nível próprio do agente fica ausente.
+     */
+    onBehalfOf?: string;
+}
 export interface Address {
     street: string;
     number: string;
@@ -32,11 +73,11 @@ export interface Address {
     zipCode: string;
     country: string;
 }
-export interface ApiResponse<T = any> {
+export interface ApiResponse<T = unknown> {
     success: boolean;
     data?: T;
     message?: string;
-    errors?: any[];
+    errors?: unknown[];
     pagination?: {
         page: number;
         limit: number;
@@ -56,7 +97,7 @@ export interface PaginatedResponse<T> extends ApiResponse<T[]> {
 export interface ApiError {
     message: string;
     status: number;
-    errors?: any[];
+    errors?: unknown[];
 }
 export interface PaginationOptions {
     page: number;
@@ -71,7 +112,7 @@ export interface FilterOptions {
     status?: string;
     dateFrom?: string;
     dateTo?: string;
-    [key: string]: any;
+    [key: string]: unknown;
 }
 export interface QueryOptions {
     filters?: FilterOptions;
@@ -79,14 +120,14 @@ export interface QueryOptions {
     pagination?: PaginationOptions;
 }
 export interface PaginationQuery {
-    page?: number;
-    limit?: number;
-    search?: string;
-    sortBy?: string;
-    sortOrder?: 'asc' | 'desc';
+    page?: number | undefined;
+    limit?: number | undefined;
+    search?: string | undefined;
+    sortBy?: string | undefined;
+    sortOrder?: 'asc' | 'desc' | undefined;
 }
 export interface SearchQuery extends PaginationQuery {
-    filters?: Record<string, any>;
+    filters?: Record<string, unknown>;
 }
 export interface FormFieldError {
     message: string;

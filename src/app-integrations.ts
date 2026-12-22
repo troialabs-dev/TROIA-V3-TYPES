@@ -1,5 +1,5 @@
 import { PaginationQuery, ListResponse, GenericQueryOptions, ExtendedStatus } from './common';
-import { ProviderConfig, CreateProviderIntegrationRequest, ProviderId } from './providers';
+import { ProviderConfig, CreateProviderIntegrationRequest, ProviderId, ProviderCapability } from './providers';
 
 /**
  * App Integrations Types (Core System Level)
@@ -19,7 +19,7 @@ export interface AppIntegrationResponse {
   appId: string;
   providerId: string;
   name: string;
-  config: Record<string, any>;
+  config: Record<string, unknown>;
   status: 'active' | 'inactive' | 'error' | 'pending';
   isDefault: boolean;
   capabilities: string[];
@@ -47,15 +47,16 @@ export type CreateAppIntegrationTypedRequest = CreateProviderIntegrationRequest 
 export interface CreateAppIntegrationRequest {
   providerId: string;
   name: string;
-  config: Record<string, any>;
+  config: Record<string, unknown>;
   isDefault?: boolean;
 }
 
 export interface UpdateAppIntegrationRequest {
   name?: string;
-  config?: Record<string, any>;
+  config?: Record<string, unknown>;
   status?: 'active' | 'inactive' | 'error' | 'pending';
   isDefault?: boolean;
+  capabilities?: ProviderCapability[]; // ✅ Subset opt-in das capabilities suportadas pelo provider
   lastSyncAt?: string;            // ✅ ISO 8601 timestamp
   syncInterval?: number;          // ✅ Override sync interval (in minutes)
   lastError?: string;
@@ -64,7 +65,7 @@ export interface UpdateAppIntegrationRequest {
 // Test Integration Request
 export interface TestAppIntegrationRequest {
   testType: 'send_email' | 'send_message' | 'send_webhook';
-  testData: Record<string, any>;
+  testData: Record<string, unknown>;
 }
 
 // Available Providers Response
@@ -74,5 +75,5 @@ export interface ProviderDefinitionResponse {
   capabilities: string[];
   categories: string[];
   status: 'active' | 'inactive';
-  configSchema: Record<string, any>;
+  configSchema: Record<string, unknown>;
 }

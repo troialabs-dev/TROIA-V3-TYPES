@@ -153,6 +153,12 @@ export interface WorkflowSystemContext {
     date: string;
     /** Fuso usado no cálculo (IANA). */
     timezone: string;
+    /**
+     * O instante em Unix, em SEGUNDOS inteiros (não milissegundos). Não depende
+     * do fuso. É o formato que APIs externas pedem para "quando aconteceu" — ex.:
+     * `event_time` da API de Conversões da Meta.
+     */
+    unixTimestamp: number;
 }
 /**
  * Webhook Trigger Configuration
